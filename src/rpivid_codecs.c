@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: GPL-2.0 */
 /*
- * rpivid_codecs.c - the codec table: one row, VCC_H265 decoding on the
- * block, or none on a machine without one (docs/architecture.md section 5.2).
+ * rpivid_codecs.c - the codec table: VCC_H265 decoding on the block, a row
+ * for each bit depth, or none on a machine without the block
+ * (docs/architecture.md section 5.2).
  */
 #include <rpivid_private.h> /* first: __NOLIBBASE__ for the proto headers below */
 
@@ -9,9 +10,21 @@
 #include <memory.h>
 #include <strutil.h>
 
-#define RP_MAX_WIDTH 4096  /* the largest 16:9 picture within the block's 4096 each way */
-#define RP_MAX_HEIGHT 2304
-#define RP_MAX_LEVEL 51    /* level 5.1: 4K at 60 */
+#include "session.h" /* RP_DEPTH_MAIN, RP_DEPTH_MAIN10 and RP_MAIN10_WIDTH_MAX, RP_MAIN10_HEIGHT_MAX */
+
+/* What the block takes at one bit depth */
+struct depth_limits
+{
+	u32 bit_depth;     /* bits a sample */
+	u32 width, height; /* the largest 16:9 picture */
+	u32 level;         /* H.265 level times ten: the highest it keeps up with */
+};
+
+/* A row of the codec table each */
+static const struct depth_limits depths[] = {
+    {RP_DEPTH_MAIN, 4096, 2304, 51},                                  /* within the block's 4096 each way; level 5.1: 4K at 60 */
+    {RP_DEPTH_MAIN10, RP_MAIN10_WIDTH_MAX, RP_MAIN10_HEIGHT_MAX, 41}, /* what the 68k narrows in time; level 4.1: 1080p at 60 */
+};
 
 /**
  * block_present() - Whether the device tree has the block, asked once.
@@ -45,11 +58,11 @@ static BOOL block_present(struct RpividBase *base)
  * codec_count() - How many rows VCB_QueryCodec() answers.
  * @base: the library base
  *
- * Return: 1 with the block, 0 without.
+ * Return: one for each bit depth with the block, 0 without.
  */
 ULONG codec_count(struct RpividBase *base)
 {
-	return block_present(base) ? 1 : 0;
+	return block_present(base) ? ARRAY_SIZE(depths) : 0;
 }
 
 /**
@@ -69,9 +82,10 @@ LONG codec_query(struct RpividBase *base, ULONG index, struct VCCodecInfo *info)
 	row.Size = info->Size < sizeof(row) ? info->Size : (ULONG)sizeof(row);
 	row.Codec = VCC_H265;
 	row.Kind = VCK_Decoder;
-	row.MaxWidth = RP_MAX_WIDTH;
-	row.MaxHeight = RP_MAX_HEIGHT;
-	row.MaxLevel = RP_MAX_LEVEL;
+	row.BitDepth = depths[index].bit_depth;
+	row.MaxWidth = depths[index].width;
+	row.MaxHeight = depths[index].height;
+	row.MaxLevel = depths[index].level;
 	row.OutputFormats = VCF_MASK(VCF_NV12_COL128);
 	strlcpy((char *)row.Backend, LIBRARY_NAME, sizeof(row.Backend));
 	row.Priority = VCB_PRIORITY_HARDWARE;

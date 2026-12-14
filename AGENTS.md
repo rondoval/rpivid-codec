@@ -38,7 +38,7 @@ Each document has one reader; put new text where its reader looks.
 From Kinora's root, `./build.sh` (or `scripts/docker-build.sh`): it builds
 emu68-common, then videocodec-library, then this repository
 (`build/rpivid-codec`) into `build/video-prefix`, where it finds `VideoCodec
-0.7` and `Emu68Common 2.3`; then Kinora. Debug knobs go in
+0.8` and `Emu68Common 2.3`; then Kinora. Debug knobs go in
 `KINORA_CONFIGURE_ARGS`. Zero warnings.
 
 From the component root:

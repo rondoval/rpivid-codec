@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.14)
-project(rpivid-codec VERSION 0.6 LANGUAGES C ASM)
+project(rpivid-codec VERSION 0.7 LANGUAGES C ASM)
 # The one version of the repository: every binary takes it.  Bump it here only.
 
 # rpivid.codec: an H.265 backend of videocodec.library on the Raspberry Pi 4's
@@ -20,7 +20,7 @@ endif()
 # (the backend ABI headers).  gic400.library's protos (the block's interrupt) come
 # with the toolchain image (amiga-build-container).
 find_package(Emu68Common 2.3 CONFIG REQUIRED)
-find_package(VideoCodec 0.7 CONFIG REQUIRED) # 0.7: videocodectest, the suite's harness, in the install tree
+find_package(VideoCodec 0.8 CONFIG REQUIRED) # 0.8: VCCodecInfo.BitDepth, and videocodectest, the suite's harness
 
 option(EMU68_LTO "Link-time optimization for the backend module" ON)
 
