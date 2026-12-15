@@ -1,3 +1,12 @@
+# Release notes - rpivid-codec 0.7
+
+- **It says what it decodes at 10 bits:** it now has a codec line for H.265 Main 10, up to
+  1920x1088, beside the one for 8 bits, up to 4096x2304, so a player choosing among an HLS
+  stream's picture sizes takes one it can decode. `VCInfo CODECS` of `videocodec.library`
+  0.8 shows both; with 0.7 decoding works as before.
+- Decoding is unchanged.
+
+
 # Release notes - rpivid-codec 0.6
 
 - **It comes with Kinora.** `rpivid.codec` now ships in

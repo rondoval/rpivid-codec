@@ -104,17 +104,18 @@ def test_refused_4k_main10(device, material):
 
 @pytest.mark.covers("VCB_QueryCodec")
 def test_codec_row(device):
-    """VCTest CODECS: rpivid.codec's one row writes its columns only, and VC_QueryCodec() lists what the chain adds
-    (ChainOutputFormats), the screen formats test_screen decodes to among them."""
+    """VCTest CODECS: rpivid.codec has a row for 8 bits, up to 4K, and one for 10, up to 1080p; both write its columns only,
+    and VC_QueryCodec() lists what the chain adds (ChainOutputFormats), the screen formats test_screen decodes to among them."""
     r = vctest(device, "CODECS", 30)
     assert r.passed, r.kv.get("fail")
     rows = [c for c in r.group("codec") if c["backend"] == "rpivid.codec"]
-    assert len(rows) == 1, f"{len(rows)} rows of rpivid.codec"
-    row = rows[0]
-    assert (row["name"], row["kind"], row["session"]) == ("H265", "decoder", "yes"), row
-    assert row.get("output_formats") == "NV12_COL128", f"writes {row.get('output_formats')}"
-    chained = set(row.get("chain_output_formats", "").split(","))
-    assert {"BGRA32", "RGB16"} <= chained, f"the chain adds {sorted(chained)}"
+    limits = [(row.get("bit_depth"), row["max_width"], row["max_height"], row["level"]) for row in rows]
+    assert limits == [("8", "4096", "2304", "51"), ("10", "1920", "1088", "41")], f"rpivid.codec's rows: {limits}"
+    for row in rows:
+        assert (row["name"], row["kind"], row["session"]) == ("H265", "decoder", "yes"), row
+        assert row.get("output_formats") == "NV12_COL128", f"writes {row.get('output_formats')}"
+        chained = set(row.get("chain_output_formats", "").split(","))
+        assert {"BGRA32", "RGB16"} <= chained, f"the chain adds {sorted(chained)}"
 
 
 @pytest.mark.covers("VCB_OutputFrame")

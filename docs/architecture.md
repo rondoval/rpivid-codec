@@ -406,15 +406,20 @@ hardware layer's state, the reset guard, the counters.
 
 ### 5.2 What it reports
 
-`VCB_QueryCodec()` has one row where the device tree has the block and none
-where it has not (asked once, at the first query, in the caller's task):
-`VCC_H265`, `VCK_Decoder`, 4096x2304 (the largest 16:9 picture within the
-block's 4096 each way), level 51 (4K at 60), priority
-`VCB_PRIORITY_HARDWARE`, `VCCF_Session`, the output format
-`VCF_NV12_COL128` and no input formats. `VCB_Image()` answers
-`VCERR_UNSUPPORTED`.
+`VCB_QueryCodec()` has two rows where the device tree has the block and none
+where it has not (asked once, at the first query, in the caller's task). Both
+are `VCC_H265`, `VCK_Decoder`, `VCCF_Session`, priority
+`VCB_PRIORITY_HARDWARE`, the output format `VCF_NV12_COL128` and no input
+formats; they differ in the bit depth and what it allows:
 
-`VCB_GetInfo()` reports ABI 1.1 (`VCB_OutputFrame()`), the interface
+| `BitDepth` | Largest picture | `MaxLevel` | Why |
+|---|---|---|---|
+| 8 | 4096x2304 | 51 (4K at 60) | the largest 16:9 picture within the block's 4096 each way |
+| 10 | 1920x1088 | 41 (1080p at 60) | the 68k's pass costs too much past it (section 10): Main10 is refused there |
+
+`VCB_Image()` answers `VCERR_UNSUPPORTED`.
+
+`VCB_GetInfo()` reports the backend ABI it is built with, the interface
 `"HEVC 0x202"` (the block's version) while the hardware is up, and six
 counters: `pictures` (queued for the block), `dropped` (section 11),
 `narrowed` (section 10), `reruns` (phase 1 run again after a scratch buffer
