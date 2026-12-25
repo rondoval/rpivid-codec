@@ -53,11 +53,11 @@ def kinora_rexx(device, command: str) -> str:
 
 
 def kinora_status(device) -> KinoraStatus:
-    """STATUS, read: the state, the position, shown, dropped and the error (the duration, the size and the full screen
-    left out)."""
+    """STATUS, read: the state, the position, shown, dropped and the error (the duration, the size, the full screen
+    and the pointer left out)."""
     words = kinora_rexx(device, "STATUS").split()
-    assert len(words) == 9, f"STATUS answered {words}"
-    state, position, _, _, _, shown, dropped, error, _ = words
+    assert len(words) == 10, f"STATUS answered {words}"
+    state, position, _, _, _, shown, dropped, error, _, _ = words
     return KinoraStatus(state, int(position), int(shown), int(dropped), int(error))
 
 
@@ -102,8 +102,11 @@ def kinora_plays(device, program: str, film: str, width: int, record_property) -
     try:
         kinora_wait(device, lambda s: s.state == "PLAYING" and s.position_ms >= 1000, PORT_WAIT_S + 15, "playing")
         start = kinora_status(device)
+        started = time.monotonic()
         time.sleep(PLAY_S)
+        asked = time.monotonic()
         end = kinora_status(device)
+        answered = time.monotonic()     # the film played on while the answer took its time
         lines = dict(line.split(": ", 1) for line in kinora_rexx(device, "STATISTICS").splitlines() if ": " in line)
     finally:
         kinora_quit(device)
@@ -115,12 +118,13 @@ def kinora_plays(device, program: str, film: str, width: int, record_property) -
     assert end.state == "PLAYING" and end.error == 0, f"at the end: {end}"
     moved, shown = end.position_ms - start.position_ms, end.shown - start.shown
     expected = moved * FILM_RATE / 1000
-    assert abs(moved - PLAY_S * 1000) < 500, f"the film moved {moved} ms in {PLAY_S} s"
+    least, most = (asked - started) * 1000, (answered - started) * 1000
+    assert least - 500 < moved < most + 500, f"the film moved {moved} ms in {least:.0f} to {most:.0f} ms"
     assert abs(shown - expected) <= expected * RATE_TOLERANCE, f"{shown} pictures shown in {moved} ms of the film"
     assert end.dropped - start.dropped <= DROPPED_MAX, f"{end.dropped - start.dropped} pictures dropped"
     assert after - before >= end.shown, f"rpivid.codec decoded {after - before} pictures, Kinora showed {end.shown}"
-    frame = re.search(r" of (\d+)x(\d+)", video)
-    assert frame, f"no frame size in: {video}"
+    frame = re.match(r"(\d+)x(\d+)", lines.get("Frame", ""))
+    assert frame, f"no frame size in: {lines.get('Frame', '')}"
     return int(frame.group(1)), int(frame.group(2))
 
 
