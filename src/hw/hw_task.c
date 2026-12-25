@@ -188,7 +188,7 @@ static void wedge(struct rp_hw *hw, struct MinList *done)
  */
 static void wedge_check(struct rp_hw *hw, struct MinList *done)
 {
-	u32 now = get_time();
+	u32 now = get_time(&hw->clock);
 	if ((hw->in_phase1 != NULL && now - hw->phase1_started_us > RP_WEDGE_US) ||
 	    (hw->in_phase2 != NULL && now - hw->phase2_started_us > RP_WEDGE_US))
 		wedge(hw, done);
@@ -211,7 +211,7 @@ static void start_phase2(struct rp_hw *hw)
 		return;
 	p->state = RP_PIC_PHASE2;
 	hw->in_phase2 = p;
-	hw->phase2_started_us = get_time();
+	hw->phase2_started_us = get_time(&hw->clock);
 	ReleaseSemaphore(&hw->queue_lock);
 	cmdgen_phase2_regs(&hw->dev, p->de);
 	ObtainSemaphore(&hw->queue_lock);
@@ -262,7 +262,7 @@ static void start_phase1(struct rp_hw *hw, struct MinList *done)
 	slot->picture = p;
 	p->state = RP_PIC_PHASE1;
 	hw->in_phase1 = p;
-	hw->phase1_started_us = get_time();
+	hw->phase1_started_us = get_time(&hw->clock);
 	ReleaseSemaphore(&hw->queue_lock);
 	cmdgen_phase1_regs(&hw->dev, p->de, &slot->pu, &slot->coeff);
 	ObtainSemaphore(&hw->queue_lock);

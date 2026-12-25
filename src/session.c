@@ -277,7 +277,7 @@ struct VCPacket *session_import_packet(struct rp_session *s, ULONG side, APTR da
  * session_import_frame() - A frame over the client's memory (VCB_ImportFrame()).
  * @s:    the session
  * @side: VCS_Output
- * @data: the memory: 64-byte aligned, within the ISP's reach, as large as a frame of the shape
+ * @data: the memory: 64-byte aligned, within the ISP's and the block's reach, as large as a frame of the shape
  *
  * The shape must be known: from the extradata's SPS, or from the Width
  * and Height tags, which then make the context.  A Main10 stream decodes
@@ -298,8 +298,8 @@ struct VCFrame *session_import_frame(struct rp_session *s, ULONG side, APTR data
 		return NULL;
 	u32 size = s->client_columns * s->ctx.column_bytes;
 	ULONG start = (ULONG)data;
-	if ((start & (RP_FRAME_ALIGN - 1u)) != 0 || start >= RP_ISP_REACH_END || size > RP_ISP_REACH_END - start)
-		return NULL; /* the reach as a room left, so that a frame near the top of memory cannot wrap past the test */
+	if ((start & (RP_FRAME_ALIGN - 1u)) != 0 || !rp_reach_covers(s->base, start, size))
+		return NULL;
 	struct rp_frame *f = frame_make(s, data, TRUE);
 	if (f == NULL)
 		return NULL;

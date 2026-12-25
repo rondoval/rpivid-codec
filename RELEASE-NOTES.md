@@ -1,3 +1,15 @@
+# Release notes - rpivid-codec 0.8
+
+- **It takes the machine's addresses from the device tree:** where the HEVC
+  block's registers are and which RAM the VideoCore reaches. So it goes on
+  working with an Emu68 that lays the machine out in another way.
+- A program that hands the decoder frame memory of its own gets a refusal for
+  Chip RAM, which was never of use there.
+- Decoding is unchanged.
+- **For developers:** it builds with emu68-common 3.0. `tests/run.sh host`
+  tests on the PC what is read from the device tree.
+
+
 # Release notes - rpivid-codec 0.7
 
 - **It says what it decodes at 10 bits:** it now has a codec line for H.265 Main 10, up to

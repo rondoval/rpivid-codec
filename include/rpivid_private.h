@@ -19,11 +19,13 @@
 #include <exec/semaphores.h>
 #include <libraries/videocodec_backend.h>
 
+#include <devtree.h>
 #include <dma_mem.h>
 #include <drv_waitq.h>
 #include <hw_claim.h>
 #include <minlist.h>
 #include <reset_guard.h>
+#include <timing.h>
 #include <types.h>
 
 #include "hevc_d_h265.h" /* the command generator's interface (src/cmdgen/) */
@@ -33,14 +35,15 @@
 /* ---- the hardware layer (docs/architecture.md section 8) ---------------------- */
 
 #define RP_SLOTS HEVC_D_P2BUF_COUNT   /* scratch slots: one picture in each phase and one between */
-#define RP_HEVC_SYMBOL "hevc_dec"      /* the device tree's label */
+#define RP_HEVC_COMPATIBLE "brcm,bcm2711-hevc-dec" /* the block's node on a Pi 4; a Pi 5's (bcm2712) is not supported yet: docs/architecture.md section 5.2 */
+#define RP_VPU_COMPATIBLE "brcm,bcm2711-vchiq" /* the VideoCore's node: its ISP reads the frames */
+#define RP_HEVC_CLAIM "hevc_dec"      /* the block's name in the stack's claims (hw_claim.h) */
 #define RP_HEVC_CLOCK 11               /* the firmware's clock id */
 #define RP_TASK_NAME "rpivid.codec"   /* the decode task's name, and the interrupt server's */
 #define RP_TASK_PRIORITY 10            /* above Executive's band: a busy player never starves the block */
 #define RP_TASK_STACK 8192             /* the decode task's stack in bytes */
 #define RP_TICK_MS 250                 /* the wedge watch while a phase runs */
 #define RP_WEDGE_US 1000000u           /* a phase older than this is a wedged block */
-#define RP_ISP_REACH_END 0x40000000u   /* the VPU reaches the lowest GiB: where every frame must be */
 #define RP_FRAME_ALIGN (1u << HEVC_D_UNIT_SHIFT) /* what a frame's memory is aligned to: the block's 64-byte unit, a cache line too */
 
 /* Where a picture is on its way through the block */
@@ -101,8 +104,9 @@ struct rp_hw
 	APTR DeviceTreeBase;               /* devicetree.resource: the block's registers and interrupt */
 	APTR MailboxBase;                  /* mailbox.resource: the block's firmware clock */
 	struct Library *gic400Base;        /* gic400.library: the interrupt server goes there */
+	struct clock clock;                /* what times the phases and the waits */
 	LONG irq;                          /* the GIC interrupt */
-	struct hw_claim claim;             /* the stack's claim on the block, by its device tree label */
+	struct hw_claim claim;             /* the stack's claim on the block (RP_HEVC_CLAIM) */
 	BOOL claimed;                      /* the claim is held */
 	ULONG clock_state_found;           /* the clock's state at up: put back at down */
 	u32 ictrl_found;                   /* the interrupt control register at up: put back, its sources cleared, at down */
@@ -138,6 +142,12 @@ void rp_hw_slot_release(struct rp_hw *hw, struct rp_slot *slot);
 LONG rp_hw_wait_quiet(struct rp_hw *hw, APTR owner, ULONG timeout_ms);
 void rp_hw_reset_prepare(APTR user);
 
+/* hw_locate.c: what comes from the device tree */
+APTR rp_block_node(APTR DeviceTreeBase);
+BOOL rp_block_locate(struct rp_hw *hw);
+BOOL rp_reach_find(struct RpividBase *base, APTR DeviceTreeBase);
+BOOL rp_reach_covers(const struct RpividBase *base, ULONG start, ULONG size);
+
 /* hw_task.c */
 void rp_hw_task(struct rp_hw *hw, struct Task *parent);
 
@@ -157,7 +167,7 @@ struct rp_counters
 enum rp_block : s8
 {
 	RP_BLOCK_UNKNOWN = -1, /* not asked yet */
-	RP_BLOCK_NONE,         /* no hevc_dec node: a Pi 3, the codec table is empty */
+	RP_BLOCK_NONE,         /* none (a Pi 3), or not supported yet (a Pi 5): the codec table is empty */
 	RP_BLOCK_PRESENT,      /* the block is there */
 };
 
@@ -169,7 +179,8 @@ struct RpividBase
 	struct SignalSemaphore sessions_lock; /* the session list, the hardware's up and down */
 	struct MinList sessions;              /* struct rp_session, the open ones */
 	u32 session_count;                    /* written under sessions_lock; read without it by VCB_GetInfo() */
-	struct dma_mem_ctx dma_ctx;           /* Emu68's RAM regions, those wholly within the ISP's reach (pool_make(), hw.c) */
+	struct dma_mem_ctx dma_ctx;           /* Emu68's RAM regions, those wholly within reach (pool_make(), hw.c) */
+	struct dt_dma_window reach;           /* the memory the ISP and the block both reach; the offset is the block's */
 	struct dma_pool *pool;                /* made at the first hardware up, deleted at the expunge */
 	struct rp_hw hw;                      /* the block */
 	BOOL hw_up;                           /* the block is up: brought up by the first session, let go at the frontend's idle with none open (VCB_Idle()) */

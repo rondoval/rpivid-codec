@@ -217,7 +217,7 @@ struct rp_frame *frame_make(struct rp_session *s, APTR data, BOOL decode_target)
 	if (data != NULL)
 	{
 		f->buf.ptr = data;
-		f->buf.addr = (dma_addr_t)data;
+		f->buf.addr = hwbuf_bus(dev, data);
 		f->buf.size = size;
 	}
 	else if (hwbuf_alloc(dev, &f->buf, size) == 0)

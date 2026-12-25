@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.14)
-project(rpivid-codec VERSION 0.7 LANGUAGES C ASM)
+project(rpivid-codec VERSION 0.8 LANGUAGES C ASM)
 # The one version of the repository: every binary takes it.  Bump it here only.
 
 # rpivid.codec: an H.265 backend of videocodec.library on the Raspberry Pi 4's
@@ -77,6 +77,7 @@ add_executable(rpivid_codec
     src/stream/stream.c
     src/narrow/narrow.S
     src/hw/hw.c
+    src/hw/hw_locate.c
     src/hw/hw_task.c
     src/hw/hw_isr.c
 )

@@ -6,7 +6,6 @@
  */
 #include <rpivid_private.h> /* first: __NOLIBBASE__ for the proto headers below */
 
-#include <devtree.h>
 #include <memory.h>
 #include <strutil.h>
 
@@ -30,7 +29,8 @@ static const struct depth_limits depths[] = {
  * block_present() - Whether the device tree has the block, asked once.
  * @base: the library base
  *
- * A Pi 3 has no hevc_dec node: the table is then empty, so that
+ * A Pi 3 has no such block, and a Pi 5's is not supported yet
+ * (docs/architecture.md section 5.2): the table is then empty, so that
  * videocodec.library answers that no backend decodes H.265 rather than
  * opening a session that cannot start.  Asked at the frontend's first query,
  * in its task, not in LibInit()'s Forbid().  The answer is stored once, so
@@ -44,12 +44,8 @@ static BOOL block_present(struct RpividBase *base)
 	{
 		struct ExecBase *SysBase = base->SysBase;
 		APTR DeviceTreeBase = OpenResource((CONST_STRPTR) "devicetree.resource");
-		APTR node = NULL;
-		if (DeviceTreeBase != NULL)
-			node = DT_OpenSymbol(DeviceTreeBase, (CONST_STRPTR)RP_HEVC_SYMBOL);
-		base->block_found = node != NULL ? RP_BLOCK_PRESENT : RP_BLOCK_NONE;
-		if (node != NULL)
-			DT_CloseKey(node);
+		BOOL found = DeviceTreeBase != NULL && rp_block_node(DeviceTreeBase) != NULL;
+		base->block_found = found ? RP_BLOCK_PRESENT : RP_BLOCK_NONE;
 	}
 	return base->block_found == RP_BLOCK_PRESENT;
 }

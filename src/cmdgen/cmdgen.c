@@ -93,12 +93,13 @@ int hwbuf_alloc(struct hevc_d_dev *const dev, struct hevc_d_hwbuf *const hwbuf, 
 {
 	hwbuf->size = size;
 	hwbuf->ptr = dma_zalloc(dev->pool, 1u << HEVC_D_UNIT_SHIFT, (ULONG)size); /* the block's 64-byte unit, a cache line too */
-	hwbuf->addr = (dma_addr_t)hwbuf->ptr;
 	if (hwbuf->ptr == NULL)
 	{
+		hwbuf->addr = 0;
 		hwbuf->size = 0;
 		return -ENOMEM;
 	}
+	hwbuf->addr = hwbuf_bus(dev, hwbuf->ptr);
 	cache_pre_dma(hwbuf->ptr, (ULONG)size, 0);
 	return 0;
 }

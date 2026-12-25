@@ -13,8 +13,8 @@ and the clips of `tests/fixtures/`.
 
 A register probe, run from `RAM:` with no serial log.
 
-* **Reachable as the device tree says.** `/__symbols__` has `hevc_dec`;
-  `compatible` is `brcm,bcm2711-hevc-dec`; the two `reg` records come back
+* **Reachable as the device tree says.** The node's `compatible` is
+  `brcm,bcm2711-hevc-dec`, then `raspberrypi,hevc-dec`; the two `reg` records come back
   through `DT_GetBaseAddressVirtual()` as `0xF8B00000` (the registers) and
   `0xF8B10000` (the interrupt control block); `DT_GetInterrupt()` gives 130
   (SPI 98). No Emu68 change needed.

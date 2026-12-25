@@ -60,8 +60,8 @@ def test_the_cm4_s_block_is_found_on_either_form_of_the_tree(ask, tree, register
 
 
 @pytest.mark.parametrize("tree", [*OTHERS, "block-reserved"])
-def test_without_a_block_of_its_own_the_backend_offers_nothing(ask, tree):
-    """A Pi 3 has none; a Pi 5's is another block, and that machine has no ISP to convert its pictures; one Emu68 keeps."""
+def test_without_a_block_it_supports_the_backend_offers_nothing(ask, tree):
+    """A Pi 3 has none, a Pi 5's is not supported yet, and one is Emu68's own."""
     rows, block, reach = ask(tree, "rows", "locate", "reach")
     assert (rows["rows"], block["found"], reach["found"]) == ("0", "no", "no")
 

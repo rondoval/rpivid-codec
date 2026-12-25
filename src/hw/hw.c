@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0 */
 /*
- * hw.c - the block: its registers and interrupt through the device tree, its
- * clock through the mailbox, the claim, the interrupt server and the decode
+ * hw.c - the block: its registers and interrupt (hw_locate.c), its clock
+ * through the mailbox, the claim, the interrupt server and the decode
  * task brought up with the first session and down at the frontend's idle;
  * the queue the sessions feed; the reset guard's prepare (docs/architecture.md
  * sections 8.1 and 8.4).
@@ -13,7 +13,6 @@
 #include <proto/mailbox.h>
 
 #include <debug.h>
-#include <devtree.h>
 #include <driver_task.h>
 #include <memory.h>
 #include <timing.h>
@@ -70,44 +69,12 @@ static ULONG clock_max_rate(APTR MailboxBase, ULONG clock)
 }
 
 /**
- * pool_make() - The DMA pool over the Fast RAM the ISP reaches, once.
- * @base: the library base
- *
- * Every buffer the block or the ISP touches comes from it (architecture.md section 9): the
- * regions of Emu68's RAM wholly below the VPU's reach, so that every frame
- * imports.  A region is a MemHeader the pool allocates anywhere in, so one
- * that crosses the reach cannot be cut: it is left out whole.
- *
- * Return: TRUE with base->pool set.
- */
-static BOOL pool_make(struct RpividBase *base)
-{
-	struct ExecBase *SysBase = base->SysBase;
-	if (base->pool != NULL)
-		return TRUE;
-	struct dma_mem_ctx *dma = &base->dma_ctx;
-	dma_mem_init(dma, SysBase);
-	u32 kept = 0;
-	for (u32 i = 0; i < dma->count; i++)
-		if (dma->regions[i].end <= RP_ISP_REACH_END)
-			dma->regions[kept++] = dma->regions[i];
-	if (kept == 0)
-	{
-		Kprintf("[rpivid] no Fast RAM within the ISP's reach\n");
-		return FALSE;
-	}
-	dma->count = kept;
-	base->pool = dma_pool_create(dma);
-	return base->pool != NULL;
-}
-
-/**
- * block_locate() - The block's registers and interrupt, from the device tree.
+ * resources_open() - devicetree.resource and mailbox.resource.
  * @hw: the hardware layer's state
  *
- * Return: TRUE with the resources open and dev.base_h265, dev.base_irq and irq set; FALSE with the cause logged.
+ * Return: TRUE with both; FALSE with the cause logged.
  */
-static BOOL block_locate(struct rp_hw *hw)
+static BOOL resources_open(struct rp_hw *hw)
 {
 	struct ExecBase *SysBase = hw->base->SysBase;
 	hw->DeviceTreeBase = OpenResource((CONST_STRPTR) "devicetree.resource");
@@ -117,23 +84,30 @@ static BOOL block_locate(struct rp_hw *hw)
 		Kprintf("[rpivid] devicetree.resource or mailbox.resource missing\n");
 		return FALSE;
 	}
-	APTR DeviceTreeBase = hw->DeviceTreeBase;
-	APTR node = DT_OpenSymbol(DeviceTreeBase, (CONST_STRPTR)RP_HEVC_SYMBOL);
-	if (node == NULL)
-	{
-		Kprintf("[rpivid] no " RP_HEVC_SYMBOL " in the device tree\n");
-		return FALSE;
-	}
-	hw->dev.base_h265 = DT_GetBaseAddressVirtual(DeviceTreeBase, node, 0);
-	hw->dev.base_irq = DT_GetBaseAddressVirtual(DeviceTreeBase, node, 1);
-	hw->irq = DT_GetInterrupt(DeviceTreeBase, node, 0);
-	DT_CloseKey(node);
-	if (hw->dev.base_h265 == NULL || hw->dev.base_irq == NULL || hw->irq < 0)
-	{
-		Kprintf("[rpivid] the node has no usable reg or interrupts\n");
-		return FALSE;
-	}
 	return TRUE;
+}
+
+/**
+ * pool_make() - The DMA pool over the Fast RAM the ISP and the block reach, once.
+ * @base:           the library base
+ * @DeviceTreeBase: devicetree.resource
+ *
+ * Every buffer the block or the ISP touches comes from it (architecture.md section 9): the
+ * regions of Emu68's RAM wholly within reach, so that every frame imports.  A
+ * region is a MemHeader the pool allocates anywhere in, so one that crosses
+ * the reach cannot be cut: it is left out whole.
+ *
+ * Return: TRUE with base->pool set.
+ */
+static BOOL pool_make(struct RpividBase *base, APTR DeviceTreeBase)
+{
+	if (base->pool != NULL)
+		return TRUE;
+	dma_mem_init(&base->dma_ctx, base->SysBase);
+	if (!rp_reach_find(base, DeviceTreeBase))
+		return FALSE;
+	base->pool = dma_pool_create(&base->dma_ctx);
+	return base->pool != NULL;
 }
 
 /**
@@ -217,12 +191,13 @@ int rp_hw_up(struct rp_hw *hw, struct RpividBase *base)
 	_NewMinList(&hw->queue);
 	_NewMinList(&hw->phase1_done);
 
-	if (!pool_make(base))
+	if (!resources_open(hw) || !pool_make(base, hw->DeviceTreeBase))
 		return -1;
 	hw->dev.pool = base->pool;
-	if (!block_locate(hw))
+	hw->dev.dma_offset = (u32)base->reach.offset;
+	if (!rp_block_locate(hw))
 		return -1;
-	if (!hw_claim_take(SysBase, &hw->claim, (CONST_STRPTR)RP_HEVC_SYMBOL))
+	if (!hw_claim_take(SysBase, &hw->claim, (CONST_STRPTR)RP_HEVC_CLAIM))
 	{
 		Kprintf("[rpivid] the block is another driver's\n");
 		return -1;
@@ -436,8 +411,8 @@ void rp_hw_reset_prepare(APTR user)
 	if (hw->dev.base_irq == NULL)
 		return;
 	irq_write(&hw->dev, ARG_IC_ICTRL, 0);
-	u32 t0 = get_time();
+	u32 t0 = get_time(&hw->clock);
 	while ((irq_read(&hw->dev, ARG_IC_ICTRL) & (ARG_IC_ICTRL_ACTIVE1_STATUS_SET | ARG_IC_ICTRL_ACTIVE2_STATUS_SET)) != 0 &&
-	       get_time() - t0 < PREPARE_WAIT_US)
-		delay_us(PREPARE_POLL_US);
+	       get_time(&hw->clock) - t0 < PREPARE_WAIT_US)
+		delay_us(&hw->clock, PREPARE_POLL_US);
 }

@@ -38,7 +38,8 @@ s = VC_OpenSessionTags(VCA_Codec, VCC_H265, VCA_Kind, VCK_Decoder,
 * **`VCA_CodecTag`** may carry the container's FourCC (`hvc1`, `hev1`;
   `VC_CodecOfTag()` maps it to `VCC_H265`): `rpivid.codec`'s row serves
   every form of H.265, so it changes nothing here.
-* **On a machine without the block** (a Pi 3; the Pi 5's is another one) `rpivid.codec` is installed
+* **On a machine without the block** (a Pi 3), **or with one it does not support
+  yet** (a Pi 5), `rpivid.codec` is installed
   all the same but offers no codec, and the open fails with
   `VCERR_NOBACKEND` (-3). A player can then fall back to a decoder of its own
   before showing anything.
@@ -392,7 +393,7 @@ where.
 
 | Symptom | Cause and cure |
 |---|---|
-| `VC_OpenSession()` answers `VCERR_NOBACKEND` (-3) for H.265 | `rpivid.codec` is not in `LIBS:videocodec/`, or the machine has no HEVC block it drives (a Pi 3, a Pi 5): `VCInfo` shows it with no codec. |
+| `VC_OpenSession()` answers `VCERR_NOBACKEND` (-3) for H.265 | `rpivid.codec` is not in `LIBS:videocodec/`, or the machine has no HEVC block (a Pi 3) or one it does not support yet (a Pi 5): `VCInfo` shows it with no codec. |
 | The open or the first SPS answers `VCERR_UNSUPPORTED` (-6) | A stream the block or the backend cannot take (section 1.2). The debug log says which. |
 | `VCERR_TRANSPORT` (-9) at the open | The block did not answer; the debug log says how far the open got: "no clock", "no usable reg or interrupts" and "no Fast RAM within" the reach mean that the device tree Emu68 hands out lacks it. "the block is another driver's" in the log: another program holds it. |
 | `VCERR_TRANSPORT` while playing, `wedged` counted | The block stopped answering. Every session ends; Ctrl-Amiga-Amiga restarts the Pi with it (`C:Reboot` restarts only the 68k). |

@@ -73,7 +73,7 @@ struct hevc_d_hwbuf
 {
 	size_t size;     /* its bytes; 0 for no buffer */
 	u8 *ptr;         /* the 68k's address; NULL for no buffer */
-	dma_addr_t addr; /* the block's address: the same, as Emu68 maps Fast RAM at its physical addresses (architecture.md section 9) */
+	dma_addr_t addr; /* the block's address: hwbuf_bus() of ptr (architecture.md section 9) */
 };
 
 struct dma_pool; /* dma_mem.h's: hevc_d_dev holds the pool */
@@ -89,9 +89,22 @@ struct hevc_d_dev
 {
 	struct ExecBase *SysBase; /* for the plumbing's allocations */
 	struct dma_pool *pool;    /* every buffer the block touches */
+	u32 dma_offset;           /* what the block adds to a 68k address: 0 on every Pi 4 so far */
 	volatile u32 *base_h265;  /* the registers */
 	volatile u32 *base_irq;   /* the interrupt control block */
 };
+
+/**
+ * hwbuf_bus() - A 68k address as the block uses it.
+ * @dev: the block
+ * @ptr: memory within the block's reach
+ *
+ * Return: the bus address.
+ */
+static inline dma_addr_t hwbuf_bus(const struct hevc_d_dev *dev, const void *ptr)
+{
+	return (dma_addr_t)ptr + dev->dma_offset;
+}
 
 struct hevc_d_dec_state;
 struct hevc_d_dec_env;
