@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0
 """What the backend takes from the device tree (hw_locate.c and the codec table, under vamos): the HEVC block, the
 clock, and the RAM that the block and the VideoCore's ISP both reach, on the boards' trees in today's form and in the
-new one. The rules are those of the device tree contract (emu68-driver-stack/docs/devicetree-contract-proposal.md, 5.2)."""
+new one. The rules are those of the device tree contract (emu68-driver-stack/docs/devicetree-contract.md, 5.2)."""
 from __future__ import annotations
 
 from pathlib import Path
