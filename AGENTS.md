@@ -38,7 +38,7 @@ Each document has one reader; put new text where its reader looks.
 From Kinora's root, `./build.sh` (or `scripts/docker-build.sh`): it builds
 emu68-common, then videocodec-library, then this repository
 (`build/rpivid-codec`) into `build/video-prefix`, where it finds `VideoCodec
-0.8` and `Emu68Common 2.3`; then Kinora. Debug knobs go in
+0.8` and `Emu68Common 3.0`; then Kinora. Debug knobs go in
 `KINORA_CONFIGURE_ARGS`. Zero warnings.
 
 From the component root:
@@ -48,12 +48,18 @@ From the component root:
   conformance stream). Both need the fixtures (`tests/fixtures/`, never in
   git): `tests/host/make-fixtures.sh` and `fetch-conformance.sh` make them,
   as the developer guide's section 4.2 says.
+- **The logic tier:** `tests/run.sh host` (no machine, seconds; the gates
+  too) after any change to what is read from the device tree: `hw_locate.c` and
+  the codec table under vamos, over the boards' trees and the suite's own
+  (`tests/trees/`). It needs `vamos` and `dtc`, and fails without them.
 - **The gates:** `tests/run.sh gates` (no machine, seconds) after any change
   to C or to the tests:
   - kernel-doc on every function of the backend's own C (Linux's kept
     `src/cmdgen/hevc_d*` left out);
   - cyclomatic complexity at most 15 (`tests/complexity-allow.txt` is empty
     and stays so if it can: an entry is 20 at most, with a reason);
+  - no number that could be a peripheral's address (`address-literals.txt`
+    lists the ones that are none, with the reason);
   - traceability: `tests/TRACEABILITY.md`, rewritten each run, lists the
     backend's entry points, events and errors with the tests that cover
     them, or as known gaps in `tests/gates/trace_items.py`.
@@ -84,8 +90,10 @@ From the component root:
    `videocodec_backend.sfd` as the library's headers give it (ABI 1.1,
    `VCB_OutputFrame()`); a change there is the library's first.
 5. **What the block or the ISP reads stays within their reach:** buffers from
-   the module's pool, 64-byte aligned, below `RP_ISP_REACH_END`; imported
-   frames are checked against it.
+   the module's pool, 64-byte aligned, within the reach the device tree gives
+   (`rp_reach_find()`, `src/hw/hw_locate.c`); imported frames are checked
+   against it. No machine address, reach or node path in the code: nodes are
+   found by `compatible`.
 6. **The conformance references stay FFmpeg 5.1's** (`tests/conformance/`,
    checked in), which the hardware matches bit exact. A later FFmpeg does not
    always agree (8.0 loses pictures of `NUT_A` and `RPS_D`): never remake one

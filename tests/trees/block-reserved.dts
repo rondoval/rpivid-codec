@@ -1,0 +1,13 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * block-reserved.dts - no board: the CM4 with an HEVC block that Emu68 keeps for itself.
+ */
+/include/ "cm4-guest.dts"
+
+/ {
+	scb {
+		codec@7eb10000 {
+			status = "reserved";
+		};
+	};
+};

@@ -8,7 +8,7 @@ project(rpivid-codec VERSION 0.7 LANGUAGES C ASM)
 # the packages below come from.
 #
 #   src/, include/   rpivid.codec (LIBS:videocodec/): docs/architecture.md section 3.1 names the files
-#   tests/           its test suite (developer-guide.md section 4), on the host and on the Amiga
+#   tests/           its test suite (developer-guide.md section 4), on the host (tests/logic/ is built here) and on the Amiga
 
 string(TIMESTAMP CURRENT_DATE "(%d.%m.%Y)")
 if(EMU68_BUILD_STAMP)
@@ -19,7 +19,7 @@ endif()
 # dma_mem, the driver task, cache ops) and videocodec-library's VideoCodec package
 # (the backend ABI headers).  gic400.library's protos (the block's interrupt) come
 # with the toolchain image (amiga-build-container).
-find_package(Emu68Common 2.3 CONFIG REQUIRED)
+find_package(Emu68Common 3.0 CONFIG REQUIRED) # 3.0: DT_FindCompatible(), DT_GetClock(), dma_mem_find_window()
 find_package(VideoCodec 0.8 CONFIG REQUIRED) # 0.8: VCCodecInfo.BitDepth, and videocodectest, the suite's harness
 
 option(EMU68_LTO "Link-time optimization for the backend module" ON)
@@ -27,6 +27,9 @@ option(EMU68_LTO "Link-time optimization for the backend module" ON)
 if(CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT)
     set(CMAKE_INSTALL_PREFIX "${CMAKE_SOURCE_DIR}/install" CACHE PATH "Install path" FORCE)
 endif()
+
+# Built, never installed.  Before the debug definitions: nothing answers at the debug port under vamos.
+add_subdirectory(tests/logic)
 
 # Debug-output backend defines (EMU68_DEBUG_BACKEND) and the cache_ops.h
 # LVO-fallback define (EMU68_FORCE_LVO_CACHE_OPS), as the stack forwards them.

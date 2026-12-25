@@ -4,6 +4,8 @@
 #
 #   run.sh [pytest options]             e.g. run.sh -m smoke --server=amiga-cm4
 #   run.sh gates [pytest options]       the code gates and traceability; no machine
+#   run.sh host [pytest options]        the gates and the logic tier (the backend's sources under vamos); no
+#                                       machine. Needs vamos and dtc.
 #
 # Give an option that names a directory as --build-dir=PATH, with the equals sign: pytest takes a
 # separate existing path for a place to collect from, and then finds neither conftest.py nor pytest.ini.
@@ -36,4 +38,9 @@ if [ "${1:-}" = gates ]; then
     shift
     exec "$venv/bin/python" -m pytest $places gates "$@"
 fi
-exec "$venv/bin/python" -m pytest $places --ignore=gates "$@"
+if [ "${1:-}" = host ]; then
+    shift
+    # the harness adds the component's name to the build directory it is given
+    exec "$venv/bin/python" -m pytest --build-dir="$root/build" gates logic "$@"
+fi
+exec "$venv/bin/python" -m pytest $places --ignore=gates --ignore=logic "$@"

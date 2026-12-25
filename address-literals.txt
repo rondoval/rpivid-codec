@@ -1,0 +1,4 @@
+# Numbers from 0x80000000 on that are no peripheral's address: <file> <value> <reason>.
+# Read by emu68-common's scripts/address-literal-check.py, which the gates run (tests/gates/).
+
+src/hw/hw.c 0x80000000 bit 31 of the firmware's answers: understood

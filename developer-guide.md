@@ -38,7 +38,7 @@ s = VC_OpenSessionTags(VCA_Codec, VCC_H265, VCA_Kind, VCK_Decoder,
 * **`VCA_CodecTag`** may carry the container's FourCC (`hvc1`, `hev1`;
   `VC_CodecOfTag()` maps it to `VCC_H265`): `rpivid.codec`'s row serves
   every form of H.265, so it changes nothing here.
-* **On a machine without the block** (a Pi 3) `rpivid.codec` is installed
+* **On a machine without the block** (a Pi 3; the Pi 5's is another one) `rpivid.codec` is installed
   all the same but offers no codec, and the open fails with
   `VCERR_NOBACKEND` (-3). A player can then fall back to a decoder of its own
   before showing anything.
@@ -114,7 +114,7 @@ says.
 ### 1.6 Memory and speed
 
 A session's pictures live in Fast RAM within the VideoCore's reach (the
-lowest GiB): about 40 MB at 1080p, 160 MB at 4K, 55 MB for 1080p Main10,
+lowest GiB on a Pi 4): about 40 MB at 1080p, 160 MB at 4K, 55 MB for 1080p Main10,
 taken at the open (with extradata) or at the first SPS, and given back at
 the close. `VCERR_NOMEM` (-1) when there is not that much.
 
@@ -170,8 +170,8 @@ Kinora builds it, through its container only, from Kinora's root:
 
 Kinora's `scripts/docker-build.sh` builds emu68-common, then
 videocodec-library, then this repository (`build/rpivid-codec`), each into
-`build/video-prefix`, where this one finds `VideoCodec 0.7` (the backend ABI's
-headers) and `Emu68Common 2.3`; `gic400.library`'s headers come with the
+`build/video-prefix`, where this one finds `VideoCodec 0.8` (the backend ABI's
+headers) and `Emu68Common 3.0`; `gic400.library`'s headers come with the
 toolchain image (amiga-build-container). Configure knobs (the debug backend,
 the tier) go in `KINORA_CONFIGURE_ARGS`. The module goes to
 `build/video-prefix/LIBS/videocodec/rpivid.codec` and from there into
@@ -260,6 +260,19 @@ refused at its parameter set; `--verbose` shows each picture's type, POC and
 reference pictures. Beside the clips and the conformance set it takes
 streams made to test one rule (`no_irap_start.py`, `mixed_slices.py`).
 
+```sh
+tests/run.sh host            # the gates and the logic tier; after a build
+```
+
+The logic tier (`tests/logic/`) is for the code that reads the device tree:
+the block, the clock, and the RAM the block and the VideoCore reach. The build
+makes a program of that code for the 68k (`LogicTree`), which runs under
+[vamos](https://github.com/cnvogelg/amitools) over the trees of a CM4, a Pi 3
+and a Pi 5, each as Emu68 hands it out today and as it will (`-guest`), and
+over the suite's own (`tests/trees/`: a block Emu68 keeps, one without an
+interrupt, a tree without a clock, other reaches). It needs `vamos` and `dtc`
+(Debian's `device-tree-compiler`); without them it fails.
+
 ### 4.4 On the machine
 
 ```sh
@@ -319,7 +332,7 @@ writes them, and the diff is read before a commit.
 
 | When | Runs |
 |---|---|
-| a change | `tests/run.sh gates` (kernel-doc, complexity, traceability: seconds, no machine) and `tests/host/run.sh`, then the smoke set on the CM4 |
+| a change | `tests/run.sh host` (kernel-doc, complexity, traceability, the logic tier: seconds, no machine) and `tests/host/run.sh`, then the smoke set on the CM4 |
 | a release | the same, then the whole suite with `slow` and `reboot` on the CM4 (and the PI4), under an hour, the conformance set most of it, the Kinora tests with Kinora installed; `test_install` after Kinora's `package` target, from that archive |
 
 ### 4.7 What is not tested
@@ -379,9 +392,9 @@ where.
 
 | Symptom | Cause and cure |
 |---|---|
-| `VC_OpenSession()` answers `VCERR_NOBACKEND` (-3) for H.265 | `rpivid.codec` is not in `LIBS:videocodec/`, or the machine has no HEVC block (a Pi 3): `VCInfo` shows it with no codec. |
+| `VC_OpenSession()` answers `VCERR_NOBACKEND` (-3) for H.265 | `rpivid.codec` is not in `LIBS:videocodec/`, or the machine has no HEVC block it drives (a Pi 3, a Pi 5): `VCInfo` shows it with no codec. |
 | The open or the first SPS answers `VCERR_UNSUPPORTED` (-6) | A stream the block or the backend cannot take (section 1.2). The debug log says which. |
-| `VCERR_TRANSPORT` (-9) at the open | The block did not answer; the debug log says how far the open got. "the block is another driver's" in the log: another program holds it. |
+| `VCERR_TRANSPORT` (-9) at the open | The block did not answer; the debug log says how far the open got: "no clock", "no usable reg or interrupts" and "no Fast RAM within" the reach mean that the device tree Emu68 hands out lacks it. "the block is another driver's" in the log: another program holds it. |
 | `VCERR_TRANSPORT` while playing, `wedged` counted | The block stopped answering. Every session ends; Ctrl-Amiga-Amiga restarts the Pi with it (`C:Reboot` restarts only the 68k). |
 | Pictures missing, `dropped` counting | A damaged stream: the log names each picture and why. Right again from the next IRAP picture. |
 | Wrong pictures, nothing dropped | Hold the stream to FFmpeg's decode: `tests/host/colmd5.py` makes the reference, `VCTest DECODE file OUTFORMAT NV12_COL128 REF reference` names the first picture that differs, and `tests/host/out/stream_check --verbose` shows how the stream layer reads the stream up to it. |

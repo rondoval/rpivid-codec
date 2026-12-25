@@ -1,0 +1,15 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * narrow.dts - no board: the CM4 with a VideoCore that reaches 768 MiB and an HEVC block that reaches the RAM from 128 MiB on.
+ */
+/include/ "cm4-guest.dts"
+
+/ {
+	soc {   /* #address-cells = <1>, #size-cells = <1>; the root has <2> and <1> */
+		dma-ranges = <0xc1000000  0x0 0x01000000  0x2f000000>;
+	};
+
+	scb {   /* #address-cells = <2>, #size-cells = <2> */
+		dma-ranges = <0x0 0x08000000  0x0 0x08000000  0x0 0x71800000>;
+	};
+};
