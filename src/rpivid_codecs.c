@@ -29,12 +29,12 @@ static const struct depth_limits depths[] = {
  * block_present() - Whether the device tree has the block, asked once.
  * @base: the library base
  *
- * A Pi 3 has no such block, and a Pi 5's is not supported yet
- * (docs/architecture.md section 5.2): the table is then empty, so that
- * videocodec.library answers that no backend decodes H.265 rather than
- * opening a session that cannot start.  Asked at the frontend's first query,
- * in its task, not in LibInit()'s Forbid().  The answer is stored once, so
- * a second caller sees either -1 and asks too, or the answer.
+ * A Pi 3 has no such block, and an older Emu68 does not map a Pi 5's: the
+ * table is then empty, so that videocodec.library answers that no backend
+ * decodes H.265 rather than opening a session that cannot start.  Asked at
+ * the frontend's first query, in its task, not in LibInit()'s Forbid().  The
+ * answer is stored once, so a second caller sees either RP_BLOCK_UNKNOWN and
+ * asks too, or the answer.
  *
  * Return: TRUE with the block.
  */
@@ -44,7 +44,7 @@ static BOOL block_present(struct RpividBase *base)
 	{
 		struct ExecBase *SysBase = base->SysBase;
 		APTR DeviceTreeBase = OpenResource((CONST_STRPTR) "devicetree.resource");
-		BOOL found = DeviceTreeBase != NULL && rp_block_node(DeviceTreeBase) != NULL;
+		BOOL found = DeviceTreeBase != NULL && rp_block_reachable(DeviceTreeBase);
 		base->block_found = found ? RP_BLOCK_PRESENT : RP_BLOCK_NONE;
 	}
 	return base->block_found == RP_BLOCK_PRESENT;
@@ -66,6 +66,10 @@ ULONG codec_count(struct RpividBase *base)
  * @base:  the library base
  * @index: the row, 0 upward
  * @info:  the caller's structure, filled as far as its Size reaches
+ *
+ * The block writes columns.  Where no backend converts those (a Pi 5) a session
+ * opens only for a program that takes them: the library adds no other format to
+ * the row (ChainOutputFormats) and refuses an open that asks for one.
  *
  * Return: 0, or VCERR_BADPARAM past the last row.
  */

@@ -241,8 +241,12 @@ reference, the five refusals), the session's tests, 342.8 pictures/s at
 
 ## The Pi 5
 
-Measured on the PI5 (BCM2712) by a register probe:
+Measured on the PI5 (BCM2712) under our Emu68 with 68k addresses in its device
+tree, by a register probe and the suite, pictures in the block's own columns:
 
+* **The same block.** `0xF6800000` (the registers) and `0xF6840000` (the
+  interrupt control), interrupt 130, version `0x202`, status `0x1`. The
+  interrupt control as found: `0x00444444`.
 * **The clock is off at boot.** Clock 11 answers state 0, 500 MHz, at most
   910 MHz.
 * **At its lowest rate a clock counts as off.** Seen on clock 7, the PiSP Back
@@ -250,6 +254,18 @@ Measured on the PI5 (BCM2712) by a register probe:
   it was switched on, at 910 MHz it reads 1, and 0 again once switched off. Clock
   11 read 0 at 500 MHz and 1 at 910 MHz, but the steps between were not tried
   on it.
+* **The IOMMU in front of it is off.** From a cold start its control register
+  (`0xF6005100`) reads 0, page table 0, bypass 0 to `0xFFF`, `MISC`
+  `0x80003FFC`.
+* **`mailbox.resource` 1.1 gets no answer there:** it works out a wrong
+  address, and each request ends after three seconds. An open then fails with
+  `VCERR_TRANSPORT`. Version 1.2 works.
+* **Bit exact as on the CM4:** the conformance set the same (139 bit exact, the
+  two `SAODBLK` deviations, one stream without a reference, the five refusals).
+* **Speed:** 581 pictures/s at 1080p, 207 at 1080p with 10 bits, 145 at 4K; the
+  68k spends 587 us a 1080p picture.
+* **Resets during a decode:** six, three of them with 4K decodes back to back
+  and no hashing; the next decode is bit exact each time.
 
 ## The archive
 

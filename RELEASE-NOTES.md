@@ -8,11 +8,16 @@
 - **An H.265 video no longer risks a frozen Amiga when the Pi's firmware does
   not answer:** the block is left alone unless the firmware says its clock runs,
   and the video fails to open (error `-9`).
-- Decoding is unchanged.
+- Decoding on a Pi 4 is unchanged.
+- **On a Pi 5** the HEVC block is found too, but only a program that takes the
+  pictures in the block's own layout can use it: nothing on that machine converts
+  them for the screen yet, so players cannot show H.265 there. It needs an Emu68
+  whose device tree gives the block's addresses.
 - It takes its interrupt from `interrupt.library` on an Emu68 that has it, and
   from `gic400.library`, as before, on every other.
 - **For developers:** it builds with emu68-common 3.0 and needs a toolchain image with `interrupt.library`'s headers.
-  `tests/run.sh host` tests on the PC what is read from the device tree.
+  `tests/run.sh host` tests on the PC what is read from the device tree, and how
+  the block is started and stopped.
 
 
 # Release notes - rpivid-codec 0.7

@@ -143,7 +143,7 @@ struct hevc_d_hw_irq_ent
  * @val:    the value
  *
  * Linux's writel_relaxed().  Writes to the block's registers reach it in
- * program order: Emu68 maps the /scb range as Device-nGnRE memory, as
+ * program order: Emu68 maps the block's registers as Device-nGnRE memory, as
  * Linux's ioremap() does.  Nothing reads them before the write that starts
  * the phase, whose barrier comes before it (apb_write_final()).
  */

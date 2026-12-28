@@ -2,10 +2,10 @@ cmake_minimum_required(VERSION 3.14)
 project(rpivid-codec VERSION 0.8 LANGUAGES C ASM)
 # The one version of the repository: every binary takes it.  Bump it here only.
 
-# rpivid.codec: an H.265 backend of videocodec.library on the Raspberry Pi 4's
-# HEVC block (docs/).  Kinora builds and ships it: its superbuild builds it with
-# its toolchain after emu68-common and videocodec-library, into the prefix where
-# the packages below come from.
+# rpivid.codec: an H.265 backend of videocodec.library on the HEVC block of the
+# Raspberry Pi 4 and 5 (docs/).  Kinora builds and ships it: its superbuild builds
+# it with its toolchain after emu68-common and videocodec-library, into the prefix
+# where the packages below come from.
 #
 #   src/, include/   rpivid.codec (LIBS:videocodec/): docs/architecture.md section 3.1 names the files
 #   tests/           its test suite (developer-guide.md section 4), on the host (tests/logic/ is built here) and on the Amiga

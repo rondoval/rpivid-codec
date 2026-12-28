@@ -11,6 +11,7 @@
 
 #include <debug.h>
 #include <driver_task.h>
+#include <iomem.h>
 #include <memory.h>
 #include <timing.h>
 
@@ -18,6 +19,16 @@
 
 #define PREPARE_WAIT_US 10000u             /* the reset guard's wait for the block's lines to drop */
 #define PREPARE_POLL_US 100u               /* how often the wait looks at them */
+
+/* The IOMMU's registers read here (Linux's bcm2712-iommu.c), by word */
+enum iommu_register : u8
+{
+	IOMMU_CTRL = 0x00 / sizeof(u32),    /* bit 0: it translates */
+	IOMMU_PT_BASE = 0x04 / sizeof(u32), /* where its page table is, for the log */
+	IOMMU_BYPASS_START = 0x1C / sizeof(u32), /* the addresses it lets through, for the log */
+	IOMMU_BYPASS_END = 0x20 / sizeof(u32),
+};
+#define IOMMU_CTRL_ENABLE 1u
 
 /**
  * resources_open() - devicetree.resource and mailbox.resource.
@@ -39,7 +50,7 @@ static BOOL resources_open(struct rp_hw *hw)
 }
 
 /**
- * pool_make() - The DMA pool over the Fast RAM the ISP and the block reach, once.
+ * pool_make() - The DMA pool over the Fast RAM the block and the ISP reach, once.
  * @base:           the library base
  * @DeviceTreeBase: devicetree.resource
  *
@@ -59,6 +70,30 @@ static BOOL pool_make(struct RpividBase *base, APTR DeviceTreeBase)
 		return FALSE;
 	base->pool = dma_pool_create(&base->dma_ctx);
 	return base->pool != NULL;
+}
+
+/**
+ * iommu_passes() - Whether the block's addresses reach the memory as they are.
+ * @hw: the hardware layer's state, the block claimed and clocked
+ *
+ * The windows of the device tree hold only while the IOMMU does not
+ * translate: translating by a table of somebody else's, it would send the
+ * block's pictures anywhere.  It is shared with the camera's front end, so it is
+ * read, never written.
+ *
+ * Return: TRUE if they do; FALSE with the registers logged.
+ */
+static BOOL iommu_passes(const struct rp_hw *hw)
+{
+	if (hw->iommu == NULL)
+		return TRUE;
+	const u32 ctrl = mmio_read32(&hw->iommu[IOMMU_CTRL]);
+	if ((ctrl & IOMMU_CTRL_ENABLE) == 0)
+		return TRUE;
+	Kprintf("[rpivid] the IOMMU translates: ctrl %08lx, table %08lx, bypass %08lx to %08lx\n", (ULONG)ctrl,
+	        (ULONG)mmio_read32(&hw->iommu[IOMMU_PT_BASE]), (ULONG)mmio_read32(&hw->iommu[IOMMU_BYPASS_START]),
+	        (ULONG)mmio_read32(&hw->iommu[IOMMU_BYPASS_END]));
+	return FALSE;
 }
 
 /**
@@ -156,8 +191,8 @@ int rp_hw_up(struct rp_hw *hw, struct RpividBase *base)
 		return -1;
 	}
 	hw->claimed = TRUE;
-	/* in this order: no register of the block is touched before the clock is known to run */
-	if (!rp_clock_on(hw) || !version_known(hw) || !block_serve(hw))
+	/* in this order: no register of the block or its IOMMU is touched before the clock is known to run */
+	if (!rp_clock_on(hw) || !iommu_passes(hw) || !version_known(hw) || !block_serve(hw))
 	{
 		rp_hw_down(hw);
 		return -1;

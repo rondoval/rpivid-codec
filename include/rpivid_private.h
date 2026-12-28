@@ -36,8 +36,10 @@
 /* ---- the hardware layer (docs/architecture.md section 8) ---------------------- */
 
 #define RP_SLOTS HEVC_D_P2BUF_COUNT   /* scratch slots: one picture in each phase and one between */
-#define RP_HEVC_COMPATIBLE "brcm,bcm2711-hevc-dec" /* the block's node on a Pi 4; a Pi 5's (bcm2712) is not supported yet: docs/architecture.md section 5.2 */
-#define RP_VPU_COMPATIBLE "brcm,bcm2711-vchiq" /* the VideoCore's node: its ISP reads the frames */
+#define RP_HEVC_PI4 "brcm,bcm2711-hevc-dec" /* the block's node on a Pi 4 */
+#define RP_HEVC_PI5 "brcm,bcm2712-hevc-dec" /* the same block on a Pi 5, behind an IOMMU */
+#define RP_VPU_COMPATIBLE "brcm,bcm2711-vchiq" /* the VideoCore's node: its ISP reads the frames; a Pi 5 has none */
+#define RP_IOMMU_COMPATIBLE "brcm,bcm2712-iommu" /* what the block's "iommus" leads to on a Pi 5 */
 #define RP_HEVC_CLAIM "hevc_dec"      /* the block's name in the stack's claims (hw_claim.h) */
 #define RP_HEVC_CLOCK 11               /* the firmware's clock id */
 #define RP_TASK_NAME "rpivid.codec"   /* the decode task's name, and the interrupt server's */
@@ -111,6 +113,7 @@ struct rp_hw
 	struct hw_claim claim;             /* the stack's claim on the block (RP_HEVC_CLAIM) */
 	BOOL claimed;                      /* the claim is held */
 	BOOL clock_switched_on;            /* rp_clock_on() switched the clock on: off again at down */
+	volatile u32 *iommu;               /* the IOMMU's registers, only ever read; NULL if the block has none (a Pi 4) */
 	u32 ictrl_found;                   /* the interrupt control register at up: put back, its sources cleared, at down */
 	volatile BOOL ictrl_taken;         /* ictrl_found holds it: the block is clocked and its interrupts are ours */
 	struct Interrupt server;           /* the interrupt server (hw_isr.c) */
@@ -146,7 +149,7 @@ LONG rp_hw_wait_quiet(struct rp_hw *hw, APTR owner, ULONG timeout_ms);
 void rp_hw_reset_prepare(APTR user);
 
 /* hw_locate.c: what comes from the device tree */
-APTR rp_block_node(APTR DeviceTreeBase);
+BOOL rp_block_reachable(APTR DeviceTreeBase);
 BOOL rp_block_locate(struct rp_hw *hw);
 BOOL rp_reach_find(struct RpividBase *base, APTR DeviceTreeBase);
 BOOL rp_reach_covers(const struct RpividBase *base, ULONG start, ULONG size);
@@ -174,7 +177,7 @@ struct rp_counters
 enum rp_block : s8
 {
 	RP_BLOCK_UNKNOWN = -1, /* not asked yet */
-	RP_BLOCK_NONE,         /* none (a Pi 3), or not supported yet (a Pi 5): the codec table is empty */
+	RP_BLOCK_NONE,         /* none the 68k can reach (a Pi 3): the codec table is empty */
 	RP_BLOCK_PRESENT,      /* the block is there */
 };
 
@@ -187,7 +190,7 @@ struct RpividBase
 	struct MinList sessions;              /* struct rp_session, the open ones */
 	u32 session_count;                    /* written under sessions_lock; read without it by VCB_GetInfo() */
 	struct dma_mem_ctx dma_ctx;           /* Emu68's RAM regions, those wholly within reach (pool_make(), hw.c) */
-	struct dt_dma_window reach;           /* the memory the ISP and the block both reach; the offset is the block's */
+	struct dt_dma_window reach;           /* the memory the block and the ISP (if any) reach; the offset is the block's */
 	struct dma_pool *pool;                /* made at the first hardware up, deleted at the expunge */
 	struct rp_hw hw;                      /* the block */
 	BOOL hw_up;                           /* the block is up: brought up by the first session, let go at the frontend's idle with none open (VCB_Idle()) */

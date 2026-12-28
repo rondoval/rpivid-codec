@@ -1,7 +1,7 @@
 # rpivid.codec: architecture
 
 How H.265 video reaches the screen of an Amiga on a PiStorm: a backend of
-`videocodec.library` driving the Raspberry Pi 4's HEVC block, and the
+`videocodec.library` driving the HEVC block of the Raspberry Pi 4 and 5, and the
 frontend's part in showing what it decodes. Sections 1 to 4 give the
 components, tasks, ownership and data paths; sections 5 to 11 each layer's
 design and the rules it keeps; the source has the rest. The standard is
@@ -51,10 +51,11 @@ codec rows.
 
 ## 2. What the block offers
 
-The HEVC block ("rpivid", `brcm,bcm2711-hevc-dec`) is a register-programmed
+The HEVC block ("rpivid"; `brcm,bcm2711-hevc-dec` on a Pi 4,
+`brcm,bcm2712-hevc-dec` on a Pi 5) is a register-programmed
 engine beside the VideoCore, "not part of the VideoCore GPU": the firmware
 neither drives it nor stands in the way. Under Emu68 it needs nothing new:
-its registers are mapped, its clock already runs at 500 MHz, its interrupt
+its registers are mapped, its clock runs already on a Pi 4, its interrupt
 reaches a `gic400.library` server in under 150 us ([hardware-facts.md](hardware-facts.md)).
 The backend takes the line through emu68-common's `intline.h`: from
 `interrupt.library` 2 where Emu68 has it, from `gic400.library` otherwise, its
@@ -141,7 +142,7 @@ flowchart TD
 | Stream | `src/stream/`: `nal.c` (the Annex B scanner), `bits.c` (the bit reader), `ps.c` (the parameter sets), `slice.c` (the slice segment header), `rps.c` (picture order count, the reference picture set, the reference lists), `dpb.c` (the decoded picture buffer and the output process), `record.c` (the picture record), `stream.c` (the layer's state and the order of a picture's steps) |
 | Command generator | `src/cmdgen/`: `hevc_d_h265.c` (Linux's, kept), `cmdgen.c` (our plumbing, compiled into its translation unit), `hevc_d.h`, `hevc_d_hw.h`, `hevc_d_video.h`, `hevc_d_h265.h` (Linux's headers, trimmed), `linux_compat.h` (the kernel's names the kept code uses), `UPSTREAM` (the commit and blobs it comes from) |
 | The picture record | `include/v4l2_hevc_ctrls.h`: the HEVC part of Linux's `v4l2-controls.h`, taken under BSD-3-Clause |
-| Hardware | `src/hw/`: `hw_locate.c` (what the device tree says: the block, the clock, the RAM within reach), `hw_clock.c` (the block's clock, through the firmware), `hw.c` (claim, registers, up and down, the reset guard's prepare), `hw_isr.c` (the interrupt server, assembly), `hw_task.c` (the decode task) |
+| Hardware | `src/hw/`: `hw_locate.c` (what the device tree says: the block, its IOMMU, the clock, the RAM within reach), `hw_clock.c` (the block's clock, through the firmware), `hw.c` (claim, registers, up and down, the reset guard's prepare), `hw_isr.c` (the interrupt server, assembly), `hw_task.c` (the decode task) |
 | Main10 | `src/narrow/narrow.S` (the narrowing pass, assembly), `narrow.h` |
 
 The stream layer and the command generator make no Exec call of their own;
@@ -281,7 +282,8 @@ referenced and referenced while the client holds it.
 | Parameter sets, reference books, records | the session | the 68k only | ordinary memory |
 
 Everything the ISP reads comes from a DMA pool over Emu68's Fast RAM, kept
-to the regions wholly within the VideoCore's reach, as `videocore.codec`'s is
+to the regions wholly within the VideoCore's reach (where there is a VideoCore
+to read it: section 9), as `videocore.codec`'s is
 (a region is handed out as a whole, so one that crosses the end is left out),
 on whole cache lines: so the ISP imports every frame and reads it in place,
 and nothing is ever bounced. The block reaches all RAM, so what only it and
@@ -409,15 +411,18 @@ hardware layer's state, the reset guard, the counters.
 
 ### 5.2 What it reports
 
-`VCB_QueryCodec()` has two rows where the device tree has the Pi 4's block
-(`brcm,bcm2711-hevc-dec`) for a driver to take, and none elsewhere (asked
-once, at the first query, in the caller's task). The Pi 5 has the same block
-(`brcm,bcm2712-hevc-dec`; Linux drives both with one driver), but this backend
-does not support it yet: its registers lie above 4 GiB, where the 68k reaches
-them only through addresses that Emu68's device tree has to give, the block's
-clock needs a `mailbox.resource` that works there, and nothing on that machine
-converts the block's pictures to RGB yet, as the VideoCore's ISP does here. Both
-are `VCC_H265`, `VCK_Decoder`, `VCCF_Session`, priority
+`VCB_QueryCodec()` has two rows where the device tree has the block for a
+driver to take and leads to its registers, and none elsewhere (asked once, at
+the first query, in the caller's task). An older Emu68 for the Pi 5 has the
+node, but maps nothing of the bus it is on: no rows.
+
+On a Pi 4 the library puts the VideoCore's converter behind the decoder, and
+lists in the rows what that adds (`ChainOutputFormats`). On a Pi 5 nothing
+converts the columns, so it adds nothing there: a player finds no screen format
+in the table, an open that asks for one is refused with `VCERR_UNSUPPORTED`,
+and a program that takes the columns (`VCTest`) decodes.
+
+Both rows are `VCC_H265`, `VCK_Decoder`, `VCCF_Session`, priority
 `VCB_PRIORITY_HARDWARE`, the output format `VCF_NV12_COL128` and no input
 formats; they differ in the bit depth and what it allows:
 
@@ -843,11 +848,11 @@ up" is Linux's step: the next 3 or 4 times a power of two.
 
 ### 8.1 Up and down
 
-* **Up** (the first session): from `devicetree.resource` the clock every wait
-  and time stamp reads, then the block's register ranges and interrupt; the
-  DMA pool made if it is not there; emu68-common's claim on the
+* **Up** (the first session): the DMA pool made if it is not there; from
+  `devicetree.resource` the clock every wait and time stamp reads, then the
+  block's register ranges, interrupt and IOMMU; emu68-common's claim on the
   block, as `hevc_dec`, so no second driver takes it; the block's clock (below);
-  the version register checked for `0x202`; the
+  the IOMMU's state (below); the version register checked for `0x202`; the
   interrupt control register written as Linux writes it (the two activity
   enables, then a read written back to clear whatever was latched); the decode
   task started (priority 10, 8 KiB of stack), then the interrupt server added.
@@ -864,6 +869,13 @@ up" is Linux's step: the next 3 or 4 times a power of two.
   `MB_RawCommand()`, as the resource has a call for it only from 1.3. A rate that
   cannot be set is let go on a Pi 4, where it costs speed only; on a Pi 5 the
   clock then counts as off, and the block is refused.
+* **The IOMMU.** On a Pi 5 the block reaches the memory through one
+  (`iommus` in its node). The device tree's windows hold only while it does not
+  translate, and Emu68 sets none up: so its control register is read at every
+  start, and a start with translation on is refused, the registers in the log.
+  It is only read, never written: the camera's front end shares it. An IOMMU
+  whose registers the tree does not lead to is refused too, as its state is
+  unknown.
 * **Down** (idle, nothing in the block): the server removed, the task
   joined, the interrupt register put back as found if it was taken, the clock
   switched off if the start switched it on, the slots freed, the claim released,
@@ -941,25 +953,28 @@ retired after the lock is let go.
 ## 9. Memory
 
 One pool, over Emu68's Fast RAM, trimmed to the regions that both the block
-and the VideoCore reach, so the ISP can read every buffer it may be given. One
-pool for everything is simpler than one for the ISP's buffers and one for the
-rest, and the room is ample. The device tree tells both reaches: a bus's
+and, where there is one, the VideoCore reach, so the ISP can read every buffer
+it may be given. One pool for everything is simpler than one for the ISP's
+buffers and one for the rest, and the room is ample. The device tree tells both
+reaches: a bus's
 `dma-ranges` say which RAM its devices see and at which addresses, and
 emu68-common makes a window of them (`dma_mem_find_window()`).
 
-* **The block** is on the `/scb` bus: all of the RAM, at the 68k's addresses.
+* **The block** is on the `/scb` bus of a Pi 4 and the `/axi` bus of a Pi 5: all
+  of the RAM, at the 68k's addresses.
 * **The VideoCore** is asked for at the node of its message interface
   (`brcm,bcm2711-vchiq`), which is on `/soc`: the lowest GiB. Its addresses
   are others (0xC0000000 higher), but they are `vchiq.device`'s business; from
-  this window only the bounds count.
+  this window only the bounds count. A Pi 5 has no such node: the block's window
+  is all.
 
-Without either window, or without RAM within both, the hardware does not
-start. The same bounds decide whether a client's frame may be imported.
+Without RAM within every window there is, the hardware does not start. The same
+bounds decide whether a client's frame may be imported.
 
 Every buffer the block or the ISP reads is on whole cache lines, which the
 invalidate needs, and is zeroed, cleaned and invalidated at allocation. The
 block takes a buffer's address on its own bus, shifted right by six: the
-68k's address plus its window's offset (0 on a Pi 4), and every buffer starts
+68k's address plus its window's offset (0 on both), and every buffer starts
 on a 64-byte line.
 
 | Buffer | Per | Size at 1080p, 4K | Made | Grows |
@@ -1057,11 +1072,12 @@ reference marking; the next IRAP picture sets everything right.
 A **wedged block** (section 8.3) fails every session with `VCERR_TRANSPORT`
 at its next call, a session opened while it is still up too.
 
-**No hardware**: without a block it supports in the device tree (a Pi 3, a Pi 5) the
-library loads and `VCB_QueryCodec()` has no rows, so the frontend answers an
-H.265 open with `VCERR_NOBACKEND`. No clock in the tree, no interrupt for the
-block, no RAM within reach, a claim refused, a block's clock that does not run or
-a version not `0x202` fails the open with `VCERR_TRANSPORT`.
+**No hardware**: without a block the 68k can reach (a Pi 3, an older Emu68 on a
+Pi 5) the library loads and `VCB_QueryCodec()` has no rows, so the frontend
+answers an H.265 open with `VCERR_NOBACKEND`. No clock in the tree, no interrupt
+for the block, no RAM within reach, a claim refused, a block's clock that does
+not run, an IOMMU that translates or whose state is unknown, or a version not
+`0x202` fails the open with `VCERR_TRANSPORT`.
 
 ---
 
@@ -1160,4 +1176,10 @@ the backend.
 * **Field-coded streams** decode as frames; nothing weaves them. The
   picture timing SEI is not read: `pic_struct` is 0 and no frame is marked
   interlaced.
+* **Showing the pictures on a Pi 5.** Its firmware has no codecs and no ISP a
+  program can use through `vchiq.device`. The chip has the PiSP Back End
+  (`raspberrypi,pispbe` in the device tree), behind the same IOMMU as the block:
+  it reads this column layout, in 8 and 10 bits. A probe on the PI5 had it turn
+  1080p frames into 32-bit RGB in 3 to 4 ms. It needs each frame at a multiple of
+  128 bytes, and this backend's lie at multiples of 64. No backend uses it yet.
 * **The ISP's row alignment**, 16 or 32 ([hardware-facts.md](hardware-facts.md)).

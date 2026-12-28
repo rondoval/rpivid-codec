@@ -34,7 +34,8 @@ that plays video through `videocodec.library` plays H.265 too.
 
 ## Requirements
 
-- A **Raspberry Pi 4 or CM4** on a PiStorm. A Pi 3 has no HEVC block.
+- A **Raspberry Pi 4 or CM4** on a PiStorm. A Pi 3 has no HEVC block; a Pi 5 has
+  one, but nothing there converts its pictures for the screen yet.
 - **`videocodec.library` from the same Kinora archive**, with what it needs:
   `vchiq.device` from the [Emu68 driver stack](https://github.com/rondoval/emu68-driver-stack),
   an Emu68 newer than 1.1.0-beta.1 with the `cma` overlay, and
@@ -81,7 +82,8 @@ H.265 from MKV, MP4, MOV and MPEG-TS files on a Pi 4 or CM4 through
   nothing plays. On a Pi 3, which has no HEVC block, `rpivid.codec` is
   installed too but offers no codec (`VCInfo` shows it with none), so an
   H.265 video fails to open (error `-3`: no codec driver decodes it); nothing
-  else changes.
+  else changes. On a Pi 5 players cannot show H.265 either (error `-3` or `-6`),
+  as nothing there converts the block's pictures for the screen.
 - If a video freezes and the block stops answering (error `-9`), press
   Ctrl-Amiga-Amiga: that restarts the Pi and the block with it. `C:Reboot`
   restarts only the 68k.
@@ -94,7 +96,7 @@ H.265 from MKV, MP4, MOV and MPEG-TS files on a Pi 4 or CM4 through
 |---|---|
 | `VCInfo` does not list `rpivid.codec` | It is not in `LIBS:videocodec/`. Run Kinora's Install script again. |
 | Error `-3` as an H.265 video opens | No codec driver decodes H.265. On a Pi 3, which has no HEVC block, that is how it is: H.265 needs a Pi 4 or CM4. Elsewhere `rpivid.codec` is missing from `LIBS:videocodec/`. |
-| Error `-6` as a video starts | 10-bit past 1080p, or a 4:2:2, 4:4:4 or 12-bit video. Re-encode it on a PC: `ffmpeg -i video.mkv -c:v libx265 -pix_fmt yuv420p -c:a copy video-8bit.mkv` |
+| Error `-6` as a video opens or starts | On a Pi 5, every H.265 video: nothing there converts its pictures for the screen. Elsewhere 10-bit past 1080p, or a 4:2:2, 4:4:4 or 12-bit video. Re-encode it on a PC: `ffmpeg -i video.mkv -c:v libx265 -pix_fmt yuv420p -c:a copy video-8bit.mkv` |
 | Error `-1` | Not enough Fast RAM for the video's pictures: close other programs. |
 | The picture is right but the colours are a little flat | An older `videocodec.library` converts every video as full range: install Kinora's current one. HDR video in 10 bits stays flat (see above). |
 

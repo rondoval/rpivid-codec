@@ -1,6 +1,6 @@
 # rpivid-codec
 
-An H.265 backend of `videocodec.library` on the Pi 4's HEVC block, built and
+An H.265 backend of `videocodec.library` on the HEVC block of the Pi 4 and 5, built and
 shipped by Kinora (its submodule `external/rpivid-codec`). Kinora's `AGENTS.md`
 rules apply (container builds only, zero warnings, the user owns git), and the
 Emu68 drivers' habits: `__NOLIBBASE__` with a local `SysBase` in freestanding
@@ -49,9 +49,10 @@ From the component root:
   git): `tests/host/make-fixtures.sh` and `fetch-conformance.sh` make them,
   as the developer guide's section 4.2 says.
 - **The logic tier:** `tests/run.sh host` (no machine, seconds; the gates
-  too) after any change to what is read from the device tree: `hw_locate.c` and
-  the codec table under vamos, over the boards' trees and the suite's own
-  (`tests/trees/`). It needs `vamos` and `dtc`, and fails without them.
+  too) after any change to `src/hw/` or the codec table, under vamos:
+  `hw_locate.c` and the table over the boards' trees and the suite's own
+  (`tests/trees/`), `hw.c` and `hw_clock.c` over a model of the firmware and the
+  registers. It needs `vamos` and `dtc`, and fails without them.
 - **The gates:** `tests/run.sh gates` (no machine, seconds) after any change
   to C or to the tests:
   - kernel-doc on every function of the backend's own C (Linux's kept
@@ -94,9 +95,10 @@ From the component root:
    (`rp_reach_find()`, `src/hw/hw_locate.c`); imported frames are checked
    against it. No machine address, reach or node path in the code: nodes are
    found by `compatible`.
-6. **No register before the clock.** The block is touched only between
-   `rp_clock_on()`'s success and `rp_clock_off()`: a register without its clock can
-   stop the 68k for good (docs/architecture.md section 8.1).
+6. **No register before the clock.** The block and its IOMMU are touched only
+   between `rp_clock_on()`'s success and `rp_clock_off()`: a register without its
+   clock can stop the 68k for good. The IOMMU is read, never written; behind one
+   that translates the block does not start (docs/architecture.md section 8.1).
 7. **The conformance references stay FFmpeg 5.1's** (`tests/conformance/`,
    checked in), which the hardware matches bit exact. A later FFmpeg does not
    always agree (8.0 loses pictures of `NUT_A` and `RPS_D`): never remake one
