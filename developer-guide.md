@@ -172,8 +172,9 @@ Kinora builds it, through its container only, from Kinora's root:
 Kinora's `scripts/docker-build.sh` builds emu68-common, then
 videocodec-library, then this repository (`build/rpivid-codec`), each into
 `build/video-prefix`, where this one finds `VideoCodec 0.8` (the backend ABI's
-headers) and `Emu68Common 3.0`; `gic400.library`'s headers come with the
-toolchain image (amiga-build-container). Configure knobs (the debug backend,
+headers) and `Emu68Common 3.0`; `interrupt.library`'s and `gic400.library`'s
+headers, which emu68-common's `intline.h` needs, come with the toolchain image
+(amiga-build-container). Configure knobs (the debug backend,
 the tier) go in `KINORA_CONFIGURE_ARGS`. The module goes to
 `build/video-prefix/LIBS/videocodec/rpivid.codec` and from there into
 Kinora's `install/` and archive. Zero warnings. The version is the one in
@@ -309,11 +310,10 @@ target made; it must be of the installed build). Each run leaves
 
 Each test's docstring says what it checks. The markers: `smoke` (one of
 every path), `slow`, `reboot`, `hands` (an external reset, only with
-`--hands`). Every test runs on either machine; the PI4 runs the stock
-Kickstart and the driver stack's `gic400.library` from disk. `tests/run.sh gates`
-rewrites `tests/TRACEABILITY.md`: the backend's entry points, events and
-errors, each with the tests that cover it (their `covers` marks), or a
-known gap with its reason.
+`--hands`). Every test runs on either machine. `tests/run.sh gates` rewrites
+`tests/TRACEABILITY.md`: the backend's entry points, events and errors, each
+with the tests that cover it (their `covers` marks), or a known gap with its
+reason.
 
 A new test goes in the module of its kind, with a docstring that says what
 it checks, and a `covers` mark when it reaches an entry point, event or

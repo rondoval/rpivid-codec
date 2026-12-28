@@ -24,7 +24,7 @@ flowchart TD
     vcore["videocore.codec"]
     block["HEVC block"]
     isp["VideoCore ISP"]
-    res["gic400.library, mailbox.resource, devicetree.resource"]
+    res["interrupt.library or gic400.library, mailbox.resource, devicetree.resource"]
 
     prog -->|"VC_* calls, VCC_H265"| lib
     lib -->|"VCB_* calls: the decoder"| rpivid
@@ -56,6 +56,9 @@ engine beside the VideoCore, "not part of the VideoCore GPU": the firmware
 neither drives it nor stands in the way. Under Emu68 it needs nothing new:
 its registers are mapped, its clock already runs at 500 MHz, its interrupt
 reaches a `gic400.library` server in under 150 us ([hardware-facts.md](hardware-facts.md)).
+The backend takes the line through emu68-common's `intline.h`: from
+`interrupt.library` 2 where Emu68 has it, from `gic400.library` otherwise, its
+number and trigger read from the device tree.
 
 * **It is stateless.** It knows nothing of the stream: the host reads every
   header, resolves the reference pictures, decides the output order and
@@ -1121,6 +1124,7 @@ nothing of here goes back, only hardware facts into the BSD documents.
 | Linux `uapi/linux/v4l2-controls.h` | GPL-2.0+ with the syscall note, or BSD-3-Clause | the picture record |
 | `emu68-common` | MPL-2.0 or GPL-2.0+ | helpers, DMA memory, cache ops, the reset guard |
 | `emu68-gic400-library` | MPL-2.0 or GPL-2.0+ | the interrupt (its headers, from the toolchain image) |
+| `emu68-interrupt-library` | MPL-2.0 | the interrupt, where Emu68 has it (its headers, from the toolchain image) |
 | `videocodec-library` | BSD-3-Clause | the backend ABI headers |
 | ITU-T H.265 | the standard | what the parser implements |
 

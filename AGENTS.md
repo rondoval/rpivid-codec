@@ -16,7 +16,7 @@ code, C99 declarations at first use.
 |---|---|---|
 | `src/stream/` | NAL scanner, bit reader, parameter sets, slice headers, RPS, DPB, the picture record | C and its own headers only: it builds on the host (`tests/host/`) |
 | `src/cmdgen/` | the command generator: `hevc_d_h265.c` kept from Linux, `cmdgen.c` the plumbing, `linux_compat.h` the kernel's names | emu68-common, its own headers |
-| `src/hw/` | the block: claim, clock, interrupt server, decode task | emu68-common, gic400 and mailbox (their headers from the toolchain image) |
+| `src/hw/` | the block: claim, clock, interrupt server, decode task | emu68-common (`intline.h` for the interrupt: `interrupt.library` 2, else `gic400.library`) and mailbox; the three interfaces' headers from the toolchain image |
 | `src/narrow/` | the Main10 pass, `narrow_picture()` | nothing |
 | `src/session*.c`, `src/rpivid_*.c` | sessions, packets, frames, the backend ABI | all of the above |
 

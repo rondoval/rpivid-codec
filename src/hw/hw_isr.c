@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0 */
 /*
- * hw_isr.c - the block's interrupt server, which gic400 calls.
+ * hw_isr.c - the block's interrupt server, which the interrupt library calls
+ * (interrupt.library, or gic400.library where there is none).
  *
  * Reads the interrupt control register; when neither activity source is
  * latched the interrupt is not ours (Z set, the chain goes on).  Otherwise

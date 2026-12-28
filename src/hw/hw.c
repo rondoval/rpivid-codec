@@ -8,8 +8,6 @@
  */
 #include <rpivid_private.h> /* first: __NOLIBBASE__ for the proto headers below */
 #include <proto/exec.h>
-#define GIC400_BASE_NAME hw->gic400Base
-#include <proto/gic400.h>
 #include <proto/mailbox.h>
 
 #include <debug.h>
@@ -143,10 +141,9 @@ static BOOL block_serve(struct rp_hw *hw)
 	irq_write(&hw->dev, ARG_IC_ICTRL, ARG_IC_ICTRL_ACTIVE1_EN_SET | ARG_IC_ICTRL_ACTIVE2_EN_SET);
 	irq_write(&hw->dev, ARG_IC_ICTRL, irq_read(&hw->dev, ARG_IC_ICTRL));
 
-	hw->gic400Base = OpenLibrary((CONST_STRPTR) "gic400.library", 0);
-	if (hw->gic400Base == NULL)
+	if (!int_service_open(SysBase, &hw->interrupts))
 	{
-		Kprintf("[rpivid] gic400.library missing\n");
+		Kprintf("[rpivid] no %s and no %s\n", INTERRUPTNAME, INT_GIC400_NAME);
 		return FALSE;
 	}
 	if (drv_task_spawn(SysBase, hw, (APTR)rp_hw_task, RP_TASK_NAME, RP_TASK_STACK, RP_TASK_PRIORITY) != 0)
@@ -160,9 +157,12 @@ static BOOL block_serve(struct rp_hw *hw)
 	hw->server.is_Node.ln_Name = (char *)RP_TASK_NAME;
 	hw->server.is_Data = &hw->isr;
 	hw->server.is_Code = (APTR)rp_hw_isr;
-	if (AddIntServerEx((ULONG)hw->irq, 0, FALSE, &hw->server) < 0)
+	LONG error = int_line_resolve(&hw->interrupts, hw->DeviceTreeBase, &hw->irq_interrupt, &hw->irq_line);
+	if (error == INTERR_OK)
+		error = int_line_add_server(&hw->interrupts, &hw->irq_line, &hw->server);
+	if (error != INTERR_OK)
 	{
-		Kprintf("[rpivid] cannot register interrupt %ld\n", hw->irq);
+		Kprintf("[rpivid] no interrupt server on the block's interrupt: error %ld\n", error);
 		return FALSE;
 	}
 	hw->server_added = TRUE;
@@ -231,15 +231,11 @@ void rp_hw_down(struct rp_hw *hw)
 
 	if (hw->server_added)
 	{
-		RemIntServerEx((ULONG)hw->irq, &hw->server);
+		int_line_rem_server(&hw->interrupts, &hw->irq_line, &hw->server);
 		hw->server_added = FALSE;
 	}
 	drv_task_join(SysBase, &hw->task);
-	if (hw->gic400Base != NULL)
-	{
-		CloseLibrary(hw->gic400Base);
-		hw->gic400Base = NULL;
-	}
+	int_service_close(SysBase, &hw->interrupts);
 	if (hw->dev.base_irq != NULL && hw->claimed)
 		irq_write(&hw->dev, ARG_IC_ICTRL, hw->ictrl_found | ARG_IC_ICTRL_ALL_IRQ_MASK);
 	if (hw->claimed && MailboxBase != NULL && (hw->clock_state_found & CLOCK_STATE_ON) == 0)

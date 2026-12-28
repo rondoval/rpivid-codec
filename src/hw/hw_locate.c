@@ -27,7 +27,7 @@ APTR rp_block_node(APTR DeviceTreeBase)
  *
  * The clock comes first: the reset guard's prepare reads it once base_irq is set.
  *
- * Return: TRUE with clock, dev.base_h265, dev.base_irq and irq set; FALSE with the cause logged.
+ * Return: TRUE with clock, dev.base_h265, dev.base_irq and irq_interrupt set; FALSE with the cause logged.
  */
 BOOL rp_block_locate(struct rp_hw *hw)
 {
@@ -43,10 +43,10 @@ BOOL rp_block_locate(struct rp_hw *hw)
 		Kprintf("[rpivid] no " RP_HEVC_COMPATIBLE " in the device tree\n");
 		return FALSE;
 	}
-	hw->irq = DT_GetInterrupt(DeviceTreeBase, node, 0);
+	const BOOL interrupt = DT_ResolveInterrupt(DeviceTreeBase, node, 0, &hw->irq_interrupt);
 	hw->dev.base_h265 = DT_GetBaseAddressVirtual(DeviceTreeBase, node, 0);
 	hw->dev.base_irq = DT_GetBaseAddressVirtual(DeviceTreeBase, node, 1);
-	if (hw->dev.base_h265 == NULL || hw->dev.base_irq == NULL || hw->irq < 0)
+	if (hw->dev.base_h265 == NULL || hw->dev.base_irq == NULL || !interrupt)
 	{
 		Kprintf("[rpivid] the node has no usable reg or interrupts\n");
 		hw->dev.base_irq = NULL; /* the reset guard's prepare then touches nothing */

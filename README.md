@@ -43,8 +43,9 @@ that plays video through `videocodec.library` plays H.265 too.
   whole 2 MiB: `dtoverlay=cma,size=2` is enough, and so is the default of 4.
   The [videocodec-library](https://github.com/rondoval/videocodec-library)
   README has the settings.
-- **`gic400.library`**: Emu68 carries it in its ROM, so there is nothing to
-  do. The driver stack installs a copy too, for an Emu68 without it.
+- **An interrupt library:** `interrupt.library` 2, or `gic400.library` on an
+  Emu68 that has none. Emu68 carries it itself, so there is nothing to
+  install.
 - **Fast RAM:** a 1080p video takes about 40 MB while it plays, 4K about
   160 MB, 1080p Main10 about 55 MB; they come back when the video closes.
 

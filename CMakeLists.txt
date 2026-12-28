@@ -17,8 +17,9 @@ endif()
 
 # Dependencies, from the superbuild's prefix: emu68-common (devtree, MMIO, timing,
 # dma_mem, the driver task, cache ops) and videocodec-library's VideoCodec package
-# (the backend ABI headers).  gic400.library's protos (the block's interrupt) come
-# with the toolchain image (amiga-build-container).
+# (the backend ABI headers).  The headers of interrupt.library and gic400.library, which
+# emu68-common's intline.h takes the block's interrupt through, come with the toolchain
+# image (amiga-build-container).
 find_package(Emu68Common 3.0 CONFIG REQUIRED) # 3.0: DT_FindCompatible(), DT_GetClock(), dma_mem_find_window()
 find_package(VideoCodec 0.8 CONFIG REQUIRED) # 0.8: VCCodecInfo.BitDepth, and videocodectest, the suite's harness
 

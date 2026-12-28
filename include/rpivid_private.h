@@ -23,6 +23,7 @@
 #include <dma_mem.h>
 #include <drv_waitq.h>
 #include <hw_claim.h>
+#include <intline.h>
 #include <minlist.h>
 #include <reset_guard.h>
 #include <timing.h>
@@ -103,9 +104,10 @@ struct rp_hw
 	struct hevc_d_dev dev;             /* what the command generator sees: SysBase, the pool, the registers */
 	APTR DeviceTreeBase;               /* devicetree.resource: the block's registers and interrupt */
 	APTR MailboxBase;                  /* mailbox.resource: the block's firmware clock */
-	struct Library *gic400Base;        /* gic400.library: the interrupt server goes there */
+	struct int_service interrupts;     /* intline.h: interrupt.library, or gic400.library where there is none */
 	struct clock clock;                /* what times the phases and the waits */
-	LONG irq;                          /* the GIC interrupt */
+	struct dt_interrupt irq_interrupt; /* the block's interrupt, as the device tree names it */
+	struct int_line irq_line;          /* its line at the interrupt library, while server_added */
 	struct hw_claim claim;             /* the stack's claim on the block (RP_HEVC_CLAIM) */
 	BOOL claimed;                      /* the claim is held */
 	ULONG clock_state_found;           /* the clock's state at up: put back at down */
@@ -151,7 +153,7 @@ BOOL rp_reach_covers(const struct RpividBase *base, ULONG start, ULONG size);
 /* hw_task.c */
 void rp_hw_task(struct rp_hw *hw, struct Task *parent);
 
-/* hw_isr.c: the server gic400 calls; answers with the Z flag */
+/* hw_isr.c: the server the interrupt library calls; answers with the Z flag */
 ULONG rp_hw_isr(struct ExecBase *SysBase asm("a6"), struct rp_isr_data *d asm("a1"), ULONG irq asm("d0"));
 
 /* ---- the library ----------------------------------------------------------- */

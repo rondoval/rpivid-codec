@@ -6,8 +6,10 @@
 - A program that hands the decoder frame memory of its own gets a refusal for
   Chip RAM, which was never of use there.
 - Decoding is unchanged.
-- **For developers:** it builds with emu68-common 3.0. `tests/run.sh host`
-  tests on the PC what is read from the device tree.
+- It takes its interrupt from `interrupt.library` on an Emu68 that has it, and
+  from `gic400.library`, as before, on every other.
+- **For developers:** it builds with emu68-common 3.0 and needs a toolchain image with `interrupt.library`'s headers.
+  `tests/run.sh host` tests on the PC what is read from the device tree.
 
 
 # Release notes - rpivid-codec 0.7

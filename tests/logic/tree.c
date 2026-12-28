@@ -110,7 +110,8 @@ static BOOL step_locate(void *context, const char *prefix, const char *operands)
 		return TRUE;
 	print_hex(prefix, ".registers", (ULONG)hw->dev.base_h265);
 	print_hex(prefix, ".clock", (ULONG)hw->clock.count);
-	logic_print_number(prefix, ".irq", (ULONG)hw->irq);
+	/* The number at the GIC, which is what gic400.library takes */
+	logic_print_number(prefix, ".irq", (ULONG)DT_GetGicNumber(tree, &hw->irq_interrupt));
 	return TRUE;
 }
 
