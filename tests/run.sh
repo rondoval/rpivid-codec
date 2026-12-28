@@ -26,6 +26,9 @@ if [ ! -f "$harness/emu68test/plugin.py" ] || [ ! -f "$videocodec/videocodectest
     echo "run.sh: no test harness in $harness and $videocodec: build Kinora first (scripts/docker-build.sh)" >&2
     exit 10
 fi
+if [ -f "$root/external/emu68-common/testing/check-installed.sh" ]; then      # an older emu68-common has none
+    sh "$root/external/emu68-common/testing/check-installed.sh" "$harness" || exit 10
+fi
 venv="$here/.venv"
 if [ ! -x "$venv/bin/python" ]; then
     python3 -m venv "$venv"

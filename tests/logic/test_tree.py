@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: GPL-2.0
-"""What the backend takes from the device tree (hw_locate.c and the codec table, under vamos): the HEVC block, the
-clock, and the RAM that the block and the VideoCore's ISP both reach, on the boards' trees in today's form and in the
-new one. The rules are those of the device tree contract (emu68-driver-stack/docs/devicetree-contract.md, 5.2)."""
+"""What the backend takes from the device tree (hw_locate.c and the codec table, under vamos): the HEVC block, its
+IOMMU, the clock, and the RAM that the block and the VideoCore's ISP both reach, on the boards' trees in today's form
+and in the new one. The rules are those of the device tree contract (emu68-driver-stack/docs/devicetree-contract.md,
+5.2)."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -15,12 +16,14 @@ PROGRAM = "LogicTree"
 OWN = Path(__file__).resolve().parents[1] / "trees"
 BOARDS = ("cm4", "cm4-guest", "pi3", "pi3-guest", "pi5", "pi5-guest")
 CM4 = ("cm4", "cm4-guest")
-OTHERS = ("pi3", "pi3-guest", "pi5", "pi5-guest")
+PI5 = "pi5-guest"
+WITHOUT = ("pi3", "pi3-guest", "pi5")     # no block, and one the Emu68 of that tree does not map
 
 # Emu68's RAM as Exec lists it on a Pi 4 (Kinora's TODO.md, 9), each block less its MemHeader
 MIDDLE = (0x08000020, 0x31800000)
 LOW = (0x01000020, 0x08000000)
 HIGH = (0x41000020, 0x79800000)
+PI5_RAM = ((0x42000020, 0x78000000), (0x01000020, 0x3A800000))
 ACROSS = (0x30000020, 0x50000000)       # made up: a block that crosses the end of the lowest GiB
 FRAME = 0x2F7600                        # a 1080p frame
 
@@ -56,22 +59,27 @@ def test_the_cm4_s_block_is_found_on_either_form_of_the_tree(ask, tree, register
     rows, block = ask(tree, "rows", "locate")
     assert rows["rows"] == "2"      # 8 bits and 10 bits
     assert (block["found"], block["irq"]) == ("yes", "130")
-    assert numbers(block, "registers", "intc", "clock") == (registers, intc, 0xF2003004)
+    assert numbers(block, "registers", "intc", "clock", "iommu") == (registers, intc, 0xF2003004, 0)
 
 
-@pytest.mark.parametrize("tree", [*OTHERS, "block-reserved"])
-def test_without_a_block_it_supports_the_backend_offers_nothing(ask, tree):
-    """A Pi 3 has none, a Pi 5's is not supported yet, and one is Emu68's own."""
-    rows, block, reach = ask(tree, "rows", "locate", "reach")
-    assert (rows["rows"], block["found"], reach["found"]) == ("0", "no", "no")
+def test_the_pi_5_s_block_is_found_with_its_iommu(ask):
+    rows, block = ask(PI5, "rows", "locate", ram=PI5_RAM)
+    assert rows["rows"] == "2"
+    assert (block["found"], block["irq"]) == ("yes", "130")
+    assert numbers(block, "registers", "intc", "clock", "iommu") == (0xF6800000, 0xF6840000, 0xF4003004, 0xF6005100)
 
 
-@pytest.mark.parametrize("tree", ["no-interrupt", "no-clock"])
+@pytest.mark.parametrize("tree", [*WITHOUT, "block-reserved"])
+def test_without_a_block_in_reach_the_backend_offers_nothing(ask, tree):
+    """A Pi 3 has none, the older Emu68 for a Pi 5 maps no register of it, and one is Emu68's own."""
+    rows, block = ask(tree, "rows", "locate")
+    assert (rows["rows"], block["found"]) == ("0", "no")
+
+
+@pytest.mark.parametrize("tree", ["no-interrupt", "no-clock", "iommu-lost", "iommu-unmapped", "iommu-other"])
 def test_a_block_that_cannot_be_driven_does_not_start(ask, tree):
-    """And its interrupt register stays unknown: the reset guard reads the clock whenever it is set."""
-    (block,) = ask(tree, "locate")
-    assert block["found"] == "no"
-    assert numbers(block, "intc") == (0,)
+    """Without its interrupt or a clock, or behind an IOMMU whose state cannot be read."""
+    assert ask(tree, "locate")[0]["found"] == "no"
 
 
 @pytest.mark.parametrize("tree", CM4)
@@ -90,8 +98,19 @@ def test_without_ram_in_reach_the_hardware_does_not_start(ask, tree):
     assert ask(tree, "reach", ram=(HIGH, ACROSS))[0]["found"] == "no"
 
 
-def test_without_a_videocore_the_hardware_does_not_start(ask):
-    assert ask("vpu-reserved", "reach")[0]["found"] == "no"
+def test_without_a_videocore_the_reach_is_the_block_s(ask):
+    """All of the RAM: no ISP reads the pictures."""
+    rows, reach = ask("vpu-reserved", "rows", "reach")
+    assert rows["rows"] == "2"
+    assert numbers(reach, "start", "end") == (0x01000000, 0x78800000)
+    assert blocks(reach) == [MIDDLE, LOW]                       # HIGH, made for an older Emu68, crosses the end here
+
+
+def test_the_pi_5_s_block_reaches_all_of_the_ram(ask):
+    reach, covers, bus = ask(PI5, "reach", f"covers={0x78000000 - FRAME:#x},{FRAME:#x}", "bus=0x42000000", ram=PI5_RAM)
+    assert numbers(reach, "start", "end") == (0x01000000, 0x78000000)
+    assert blocks(reach) == list(PI5_RAM)
+    assert (covers["covers"], numbers(bus, "bus")) == ("yes", (0x42000000,))
 
 
 @pytest.mark.parametrize("tree", CM4)

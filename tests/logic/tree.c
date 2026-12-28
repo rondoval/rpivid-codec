@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0 */
 /*
  * tree.c - the logic tier's program for what the backend takes from the
- * device tree (developer-guide.md section 4.4): hw_locate.c, and the codec
+ * device tree (developer-guide.md section 4.3): hw_locate.c, and the codec
  * table of rpivid_codecs.c, over a tree the harness serves.
  *
  *     LogicTree tree=<file> <step>...
@@ -105,10 +105,11 @@ static BOOL step_locate(void *context, const char *prefix, const char *operands)
 	hw->DeviceTreeBase = tree;
 	const BOOL found = rp_block_locate(hw);
 	logic_print_flag(prefix, ".found", found);
-	print_hex(prefix, ".intc", (ULONG)hw->dev.base_irq);
 	if (!found)
 		return TRUE;
 	print_hex(prefix, ".registers", (ULONG)hw->dev.base_h265);
+	print_hex(prefix, ".intc", (ULONG)hw->dev.base_irq);
+	print_hex(prefix, ".iommu", (ULONG)hw->iommu);
 	print_hex(prefix, ".clock", (ULONG)hw->clock.count);
 	/* The number at the GIC, which is what gic400.library takes */
 	logic_print_number(prefix, ".irq", (ULONG)DT_GetGicNumber(tree, &hw->irq_interrupt));
@@ -116,7 +117,7 @@ static BOOL step_locate(void *context, const char *prefix, const char *operands)
 }
 
 /**
- * step_reach() - Find the RAM the ISP and the block reach, and print it with the blocks left.
+ * step_reach() - Find the RAM the block and the ISP reach, and print it with the blocks left.
  * @context:  the library base
  * @prefix:   the step's prefix
  * @operands: none

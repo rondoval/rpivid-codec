@@ -128,11 +128,13 @@ def kinora_plays(device, program: str, film: str, width: int, record_property) -
     return int(frame.group(1)), int(frame.group(2))
 
 
+@pytest.mark.usefixtures("converter")
 def test_kinora_1080(device, material, kinora, record_property):
     """Kinora plays a 1080p H.265 MP4 in its window, rpivid.codec decoding, at the film's rate."""
     kinora_plays(device, kinora, material.ram("player1080.mp4"), 1920, record_property)
 
 
+@pytest.mark.usefixtures("converter")
 def test_kinora_4k(device, material, kinora, record_property):
     """The same at 4K: the frames Kinora is handed are already the window's size, scaled by the VideoCore behind the
     decoder, not the film's."""
@@ -142,6 +144,7 @@ def test_kinora_4k(device, material, kinora, record_property):
 
 # -- VCPlay
 
+@pytest.mark.usefixtures("converter")
 def test_example_player_h265(device, material):
     """VCPlay, the library's example player, on an H.265 file: the screen's format from the row's ChainOutputFormats,
     the converter behind the decoder, the whole clip shown, return code 0."""
@@ -257,7 +260,7 @@ def run_installer(device, window: str) -> list[str]:
 @pytest.mark.reboot
 def test_install(request, device, material, record_property):
     """Kinora's archive installed by its Installer, the video libraries alone ticked, on a machine without
-    rpivid.codec: the backend copied, and after a reboot listed with its codec and decoding bit exact."""
+    rpivid.codec: the backend copied, and after a reboot listed with its two rows and decoding bit exact."""
     rc, _ = device.exec("Which >NIL: LhA", timeout=15)
     if rc != 0:
         pytest.skip("no LhA on the Amiga to unpack the archive with")
@@ -294,7 +297,7 @@ def test_install(request, device, material, record_property):
     time.sleep(20)  # PFS3 writes late: a reboot right after a copy can lose it
     device.reboot()
     b = backend(status(device), "rpivid.codec")
-    assert int(b["codecs"]) == 1, f"rpivid.codec offers {b['codecs']} codecs"
+    assert int(b["codecs"]) == 2, f"rpivid.codec offers {b['codecs']} codecs"    # a row for each bit depth
     r = vctest(device, f"DECODE {material.ram('clip1080.h265')} OUTFORMAT NV12_COL128 "
                        f"REF {material.ram('clip1080.colmd5')}", 300)
     assert r.passed, r.kv.get("fail")

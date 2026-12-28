@@ -1,0 +1,13 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * iommu-lost.dts - no board: the Pi 5 whose HEVC block names an IOMMU that is not in the tree.
+ */
+/include/ "pi5-guest.dts"
+
+/ {
+	axi {
+		codec@800000 {
+			iommus = <0x7fff>;
+		};
+	};
+};

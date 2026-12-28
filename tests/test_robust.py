@@ -101,6 +101,7 @@ def test_shape_change(device, material):
     assert r.num("ref.compared") == 600 and r.num("ref.mismatches") == 0
 
 
+@pytest.mark.usefixtures("converter")
 def test_shape_change_held(device, material):
     """The two clips through the converter, each picture held until the next comes (KEEP), as a player shows one: the
     second shape brings a new converter while the old one stays open for the picture held (one session more), that

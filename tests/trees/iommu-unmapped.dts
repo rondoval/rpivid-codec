@@ -1,0 +1,13 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * iommu-unmapped.dts - no board: the Pi 5 with the HEVC block's IOMMU where Emu68 maps nothing.
+ */
+/include/ "pi5-guest.dts"
+
+/ {
+	axi {
+		iommu@5100 {
+			reg = <0x12 0x5100 0x00 0x80>;
+		};
+	};
+};

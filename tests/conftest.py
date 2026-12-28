@@ -19,6 +19,7 @@ pytest.register_assert_rewrite("emu68test", "videocodectest")    # before the fi
 from emu68test import plugin  # noqa: E402
 from videocodectest import suite  # noqa: E402
 from videocodectest.material import Material, MaterialError  # noqa: E402
+from videocodectest.tools import vctest  # noqa: E402
 
 TESTS = Path(__file__).resolve().parent
 FIXTURES = TESTS / "fixtures"
@@ -49,6 +50,20 @@ class Fixtures(Material):
             if (root / name).is_file():
                 return root / name
         raise MaterialError(f"{name}: not in {self.cache} (tests/host/make-fixtures.sh, fetch-conformance.sh)")
+
+
+@pytest.fixture(scope="session")
+def converts_columns(device) -> bool:
+    """Whether a backend on this machine converts the block's column frames to a screen's formats."""
+    return any(row["kind"] == "converter" and "NV12_COL128" in row.get("input_formats", "").split(",")
+               for row in vctest(device, "CODECS", 30).group("codec"))
+
+
+@pytest.fixture(scope="session")
+def converter(converts_columns) -> None:
+    """For a test that sees the pictures through a converter: the VideoCore's ISP, which a Pi 5 does not have."""
+    if not converts_columns:
+        pytest.skip("nothing on this machine converts the block's column frames (a Pi 5)")
 
 
 @pytest.fixture(scope="session")
