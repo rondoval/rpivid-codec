@@ -94,14 +94,17 @@ From the component root:
    (`rp_reach_find()`, `src/hw/hw_locate.c`); imported frames are checked
    against it. No machine address, reach or node path in the code: nodes are
    found by `compatible`.
-6. **The conformance references stay FFmpeg 5.1's** (`tests/conformance/`,
+6. **No register before the clock.** The block is touched only between
+   `rp_clock_on()`'s success and `rp_clock_off()`: a register without its clock can
+   stop the 68k for good (docs/architecture.md section 8.1).
+7. **The conformance references stay FFmpeg 5.1's** (`tests/conformance/`,
    checked in), which the hardware matches bit exact. A later FFmpeg does not
    always agree (8.0 loses pictures of `NUT_A` and `RPS_D`): never remake one
    unasked; `make-conformance-refs.sh` remakes only the streams it is given,
    and a new reference is held to the hardware's decode before it is kept.
-7. **One version for the component**, `project(... VERSION ...)` in
+8. **One version for the component**, `project(... VERSION ...)` in
    `CMakeLists.txt`; the binaries take it.
-8. **Functions carry kernel-doc comments** (summary, every parameter,
+9. **Functions carry kernel-doc comments** (summary, every parameter,
    `Return:`). Documents stay ASCII.
 
 ## Traps

@@ -79,6 +79,7 @@ add_executable(rpivid_codec
     src/narrow/narrow.S
     src/hw/hw.c
     src/hw/hw_locate.c
+    src/hw/hw_clock.c
     src/hw/hw_task.c
     src/hw/hw_isr.c
 )

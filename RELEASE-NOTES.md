@@ -5,6 +5,9 @@
   working with an Emu68 that lays the machine out in another way.
 - A program that hands the decoder frame memory of its own gets a refusal for
   Chip RAM, which was never of use there.
+- **An H.265 video no longer risks a frozen Amiga when the Pi's firmware does
+  not answer:** the block is left alone unless the firmware says its clock runs,
+  and the video fails to open (error `-9`).
 - Decoding is unchanged.
 - It takes its interrupt from `interrupt.library` on an Emu68 that has it, and
   from `gic400.library`, as before, on every other.

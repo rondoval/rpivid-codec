@@ -239,6 +239,18 @@ the same (139 bit exact, the two `SAODBLK` deviations, one stream without a
 reference, the five refusals), the session's tests, 342.8 pictures/s at
 1080p and 82.4 at 4K, the Main10 pass 6.14 ms a 1080p picture.
 
+## The Pi 5
+
+Measured on the PI5 (BCM2712) by a register probe:
+
+* **The clock is off at boot.** Clock 11 answers state 0, 500 MHz, at most
+  910 MHz.
+* **At its lowest rate a clock counts as off.** Seen on clock 7, the PiSP Back
+  End's, which has the same rates: at 500 MHz its state reads 0 even right after
+  it was switched on, at 910 MHz it reads 1, and 0 again once switched off. Clock
+  11 read 0 at 500 MHz and 1 at 910 MHz, but the steps between were not tried
+  on it.
+
 ## The archive
 
 * **The driver stack's Installer**, which shipped `rpivid.codec` up to 0.5,

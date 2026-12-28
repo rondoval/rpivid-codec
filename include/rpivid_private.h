@@ -110,8 +110,9 @@ struct rp_hw
 	struct int_line irq_line;          /* its line at the interrupt library, while server_added */
 	struct hw_claim claim;             /* the stack's claim on the block (RP_HEVC_CLAIM) */
 	BOOL claimed;                      /* the claim is held */
-	ULONG clock_state_found;           /* the clock's state at up: put back at down */
+	BOOL clock_switched_on;            /* rp_clock_on() switched the clock on: off again at down */
 	u32 ictrl_found;                   /* the interrupt control register at up: put back, its sources cleared, at down */
+	volatile BOOL ictrl_taken;         /* ictrl_found holds it: the block is clocked and its interrupts are ours */
 	struct Interrupt server;           /* the interrupt server (hw_isr.c) */
 	BOOL server_added;                 /* it is on the GIC's chain */
 	struct rp_isr_data isr;            /* what the server works on */
@@ -149,6 +150,10 @@ APTR rp_block_node(APTR DeviceTreeBase);
 BOOL rp_block_locate(struct rp_hw *hw);
 BOOL rp_reach_find(struct RpividBase *base, APTR DeviceTreeBase);
 BOOL rp_reach_covers(const struct RpividBase *base, ULONG start, ULONG size);
+
+/* hw_clock.c: the block's clock, through the firmware */
+BOOL rp_clock_on(struct rp_hw *hw);
+void rp_clock_off(struct rp_hw *hw);
 
 /* hw_task.c */
 void rp_hw_task(struct rp_hw *hw, struct Task *parent);

@@ -395,7 +395,7 @@ where.
 |---|---|
 | `VC_OpenSession()` answers `VCERR_NOBACKEND` (-3) for H.265 | `rpivid.codec` is not in `LIBS:videocodec/`, or the machine has no HEVC block (a Pi 3) or one it does not support yet (a Pi 5): `VCInfo` shows it with no codec. |
 | The open or the first SPS answers `VCERR_UNSUPPORTED` (-6) | A stream the block or the backend cannot take (section 1.2). The debug log says which. |
-| `VCERR_TRANSPORT` (-9) at the open | The block did not answer; the debug log says how far the open got: "no clock", "no usable reg or interrupts" and "no Fast RAM within" the reach mean that the device tree Emu68 hands out lacks it. "the block is another driver's" in the log: another program holds it. |
+| `VCERR_TRANSPORT` (-9) at the open | The block did not answer; the debug log says how far the open got: "no clock", "no usable reg or interrupts" and "no Fast RAM within" the reach mean that the device tree Emu68 hands out lacks it; "the firmware does not answer" and "clock 11 does not run" that the firmware did not switch the block on. "the block is another driver's" in the log: another program holds it. |
 | `VCERR_TRANSPORT` while playing, `wedged` counted | The block stopped answering. Every session ends; Ctrl-Amiga-Amiga restarts the Pi with it (`C:Reboot` restarts only the 68k). |
 | Pictures missing, `dropped` counting | A damaged stream: the log names each picture and why. Right again from the next IRAP picture. |
 | Wrong pictures, nothing dropped | Hold the stream to FFmpeg's decode: `tests/host/colmd5.py` makes the reference, `VCTest DECODE file OUTFORMAT NV12_COL128 REF reference` names the first picture that differs, and `tests/host/out/stream_check --verbose` shows how the stream layer reads the stream up to it. |

@@ -1,14 +1,13 @@
 /* SPDX-License-Identifier: GPL-2.0 */
 /*
  * hw.c - the block: its registers and interrupt (hw_locate.c), its clock
- * through the mailbox, the claim, the interrupt server and the decode
- * task brought up with the first session and down at the frontend's idle;
- * the queue the sessions feed; the reset guard's prepare (docs/architecture.md
- * sections 8.1 and 8.4).
+ * (hw_clock.c), the claim, the interrupt server and the decode task brought
+ * up with the first session and down at the frontend's idle; the queue the
+ * sessions feed; the reset guard's prepare (docs/architecture.md sections 8.1
+ * and 8.4).
  */
 #include <rpivid_private.h> /* first: __NOLIBBASE__ for the proto headers below */
 #include <proto/exec.h>
-#include <proto/mailbox.h>
 
 #include <debug.h>
 #include <driver_task.h>
@@ -17,54 +16,8 @@
 
 #include "hevc_d_hw.h"
 
-#define TAG_GET_MAX_CLOCK_RATE 0x00030004u /* the firmware's property tag: a clock's highest rate */
-#define MAILBOX_REQUEST 0u                 /* a property message's code as sent: a request */
-#define MAILBOX_OK 0x80000000u             /* its code as answered: the request was understood */
-#define TAG_RESPONSE 0x80000000u           /* a tag's length word as answered: bit 31 set, the tag answered */
-#define MAILBOX_END_TAG 0u                 /* the tag that ends a message */
-#define CLOCK_STATE_ON 1u                  /* the mailbox's clock state: bit 0 */
 #define PREPARE_WAIT_US 10000u             /* the reset guard's wait for the block's lines to drop */
 #define PREPARE_POLL_US 100u               /* how often the wait looks at them */
-
-/* The words of the property message that asks for a clock's highest rate: one tag, the clock in, the rate out */
-enum max_rate_word : u8
-{
-	MSG_SIZE,    /* the message's bytes */
-	MSG_CODE,    /* MAILBOX_REQUEST; MAILBOX_OK when answered */
-	TAG_ID,      /* TAG_GET_MAX_CLOCK_RATE */
-	TAG_BUFFER,  /* the tag's value buffer in bytes: the clock and the rate */
-	TAG_LENGTH,  /* the request's bytes, the clock; answered, TAG_RESPONSE with the answer's bytes */
-	VALUE_CLOCK, /* the clock id */
-	VALUE_RATE,  /* the rate, in Hz, answered */
-	MSG_END,     /* MAILBOX_END_TAG */
-	MSG_WORDS,   /* the message's length in words */
-};
-
-/**
- * clock_max_rate() - The firmware's maximum rate of a clock.
- * @MailboxBase: the resource
- * @clock:       the clock id
- *
- * mailbox.resource has no call for it, so the property message is built
- * here, as the PCIe library builds its own (vl805_reset.c).
- *
- * Return: the rate in Hz, 0 if the firmware did not answer the message and its tag.
- */
-static ULONG clock_max_rate(APTR MailboxBase, ULONG clock)
-{
-	ULONG command[MSG_WORDS];
-	command[MSG_SIZE] = sizeof(command);
-	command[MSG_CODE] = MAILBOX_REQUEST;
-	command[TAG_ID] = TAG_GET_MAX_CLOCK_RATE;
-	command[TAG_BUFFER] = (VALUE_RATE - VALUE_CLOCK + 1) * sizeof(ULONG);
-	command[TAG_LENGTH] = sizeof(command[VALUE_CLOCK]);
-	command[VALUE_CLOCK] = clock;
-	command[VALUE_RATE] = 0;
-	command[MSG_END] = MAILBOX_END_TAG;
-	MB_RawCommand(command);
-	BOOL answered = command[MSG_CODE] == MAILBOX_OK && (command[TAG_LENGTH] & TAG_RESPONSE) != 0;
-	return answered ? command[VALUE_RATE] : 0;
-}
 
 /**
  * resources_open() - devicetree.resource and mailbox.resource.
@@ -109,18 +62,17 @@ static BOOL pool_make(struct RpividBase *base, APTR DeviceTreeBase)
 }
 
 /**
- * clock_on() - The block's clock on, at the firmware's highest rate; how it was found is kept for the down.
- * @hw: the hardware layer's state, the block claimed
+ * version_known() - Whether the block is the one this module drives.
+ * @hw: the hardware layer's state, the block claimed and clocked
+ *
+ * Return: TRUE if its version register says so; FALSE with the version logged.
  */
-static void clock_on(struct rp_hw *hw)
+static BOOL version_known(const struct rp_hw *hw)
 {
-	APTR MailboxBase = hw->MailboxBase;
-	hw->clock_state_found = MB_GetClockState(RP_HEVC_CLOCK);
-	if ((hw->clock_state_found & CLOCK_STATE_ON) == 0)
-		MB_SetClockState(RP_HEVC_CLOCK, CLOCK_STATE_ON);
-	ULONG max = clock_max_rate(MailboxBase, RP_HEVC_CLOCK);
-	if (max != 0)
-		MB_SetClockRate(RP_HEVC_CLOCK, max);
+	const u32 version = apb_read(&hw->dev, RPI_VERSION);
+	if (version != HEVC_D_VERSION)
+		Kprintf("[rpivid] version %08lx, not %08lx\n", (ULONG)version, (ULONG)HEVC_D_VERSION);
+	return version == HEVC_D_VERSION;
 }
 
 /**
@@ -138,6 +90,7 @@ static BOOL block_serve(struct rp_hw *hw)
 	struct ExecBase *SysBase = hw->base->SysBase;
 
 	hw->ictrl_found = irq_read(&hw->dev, ARG_IC_ICTRL);
+	hw->ictrl_taken = TRUE;
 	irq_write(&hw->dev, ARG_IC_ICTRL, ARG_IC_ICTRL_ACTIVE1_EN_SET | ARG_IC_ICTRL_ACTIVE2_EN_SET);
 	irq_write(&hw->dev, ARG_IC_ICTRL, irq_read(&hw->dev, ARG_IC_ICTRL));
 
@@ -170,7 +123,7 @@ static BOOL block_serve(struct rp_hw *hw)
 }
 
 /**
- * rp_hw_up() - The block claimed, clocked, found and served; the task running.
+ * rp_hw_up() - The block found, claimed, clocked and served; the task running.
  * @hw:   the hardware layer's state, zeroed here first
  * @base: the library base
  *
@@ -203,12 +156,8 @@ int rp_hw_up(struct rp_hw *hw, struct RpividBase *base)
 		return -1;
 	}
 	hw->claimed = TRUE;
-	clock_on(hw);
-
-	u32 version = apb_read(&hw->dev, RPI_VERSION);
-	if (version != HEVC_D_VERSION)
-		Kprintf("[rpivid] version %08lx, not %08lx\n", (ULONG)version, (ULONG)HEVC_D_VERSION);
-	if (version != HEVC_D_VERSION || !block_serve(hw))
+	/* in this order: no register of the block is touched before the clock is known to run */
+	if (!rp_clock_on(hw) || !version_known(hw) || !block_serve(hw))
 	{
 		rp_hw_down(hw);
 		return -1;
@@ -227,7 +176,6 @@ void rp_hw_down(struct rp_hw *hw)
 {
 	struct RpividBase *base = hw->base;
 	struct ExecBase *SysBase = base->SysBase;
-	APTR MailboxBase = hw->MailboxBase;
 
 	if (hw->server_added)
 	{
@@ -236,10 +184,10 @@ void rp_hw_down(struct rp_hw *hw)
 	}
 	drv_task_join(SysBase, &hw->task);
 	int_service_close(SysBase, &hw->interrupts);
-	if (hw->dev.base_irq != NULL && hw->claimed)
+	if (hw->ictrl_taken)
 		irq_write(&hw->dev, ARG_IC_ICTRL, hw->ictrl_found | ARG_IC_ICTRL_ALL_IRQ_MASK);
-	if (hw->claimed && MailboxBase != NULL && (hw->clock_state_found & CLOCK_STATE_ON) == 0)
-		MB_SetClockState(RP_HEVC_CLOCK, 0);
+	hw->ictrl_taken = FALSE; /* before the clock stops: the reset guard's prepare then touches nothing */
+	rp_clock_off(hw);
 	for (unsigned int i = 0; i < RP_SLOTS; i++)
 	{
 		hwbuf_free(&hw->dev, &hw->slots[i].coeff);
@@ -253,7 +201,7 @@ void rp_hw_down(struct rp_hw *hw)
 	drv_waitq_cleanup(&hw->waitq, SysBase);
 	if (base->pool != NULL)
 		dma_pool_shrink(base->pool);
-	hw->dev.base_irq = NULL; /* the reset guard's prepare then touches nothing */
+	hw->dev.base_irq = NULL;
 	hw->dev.base_h265 = NULL;
 }
 
@@ -398,13 +346,15 @@ LONG rp_hw_wait_quiet(struct rp_hw *hw, APTR owner, ULONG timeout_ms)
  *
  * Interrupt-safe and short: nothing starts any more, the interrupt enables go
  * off, and the block's two activity lines are given a few milliseconds to
- * drop, so it writes nothing into memory the next AmigaOS reuses.
+ * drop, so it writes nothing into memory the next AmigaOS reuses.  Without
+ * the block's interrupts taken (block_serve()) the block runs nothing, and its
+ * clock may be off: no register is touched.
  */
 void rp_hw_reset_prepare(APTR user)
 {
 	struct rp_hw *hw = user;
 	hw->halted = TRUE;
-	if (hw->dev.base_irq == NULL)
+	if (!hw->ictrl_taken)
 		return;
 	irq_write(&hw->dev, ARG_IC_ICTRL, 0);
 	u32 t0 = get_time(&hw->clock);

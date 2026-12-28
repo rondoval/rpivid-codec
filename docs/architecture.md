@@ -141,7 +141,7 @@ flowchart TD
 | Stream | `src/stream/`: `nal.c` (the Annex B scanner), `bits.c` (the bit reader), `ps.c` (the parameter sets), `slice.c` (the slice segment header), `rps.c` (picture order count, the reference picture set, the reference lists), `dpb.c` (the decoded picture buffer and the output process), `record.c` (the picture record), `stream.c` (the layer's state and the order of a picture's steps) |
 | Command generator | `src/cmdgen/`: `hevc_d_h265.c` (Linux's, kept), `cmdgen.c` (our plumbing, compiled into its translation unit), `hevc_d.h`, `hevc_d_hw.h`, `hevc_d_video.h`, `hevc_d_h265.h` (Linux's headers, trimmed), `linux_compat.h` (the kernel's names the kept code uses), `UPSTREAM` (the commit and blobs it comes from) |
 | The picture record | `include/v4l2_hevc_ctrls.h`: the HEVC part of Linux's `v4l2-controls.h`, taken under BSD-3-Clause |
-| Hardware | `src/hw/`: `hw_locate.c` (what the device tree says: the block, the clock, the RAM within reach), `hw.c` (claim, clock, registers, up and down, the reset guard's prepare), `hw_isr.c` (the interrupt server, assembly), `hw_task.c` (the decode task) |
+| Hardware | `src/hw/`: `hw_locate.c` (what the device tree says: the block, the clock, the RAM within reach), `hw_clock.c` (the block's clock, through the firmware), `hw.c` (claim, registers, up and down, the reset guard's prepare), `hw_isr.c` (the interrupt server, assembly), `hw_task.c` (the decode task) |
 | Main10 | `src/narrow/narrow.S` (the narrowing pass, assembly), `narrow.h` |
 
 The stream layer and the command generator make no Exec call of their own;
@@ -845,18 +845,29 @@ up" is Linux's step: the next 3 or 4 times a power of two.
 
 * **Up** (the first session): from `devicetree.resource` the clock every wait
   and time stamp reads, then the block's register ranges and interrupt; the
-  DMA pool made if it is not there;
-  emu68-common's claim on the block, as `hevc_dec`, so no second driver takes
-  it; the clock switched on if it was off and set to the firmware's highest
-  rate; the version register checked for `0x202`; the interrupt control
-  register written as Linux writes it (the two activity enables, then a
-  read written back to clear whatever was latched); the decode task started
-  (priority 10, 8 KiB of stack), then the interrupt server added. Any
-  failure takes everything down again and the open answers
-  `VCERR_TRANSPORT`.
+  DMA pool made if it is not there; emu68-common's claim on the
+  block, as `hevc_dec`, so no second driver takes it; the block's clock (below);
+  the version register checked for `0x202`; the
+  interrupt control register written as Linux writes it (the two activity
+  enables, then a read written back to clear whatever was latched); the decode
+  task started (priority 10, 8 KiB of stack), then the interrupt server added.
+  Any failure takes everything down again and the open answers `VCERR_TRANSPORT`.
+* **The block's clock** is the firmware's to switch, through the calls of
+  `mailbox.resource` (`hw_clock.c`). A register of a block without its clock may
+  never answer, which stops the 68k for good, so no register is read before the
+  firmware has said that the clock exists and runs. What `MB_SetClockState()`
+  returns does not say so: before version 1.3 of the resource it is the state
+  asked for when the firmware ignored the request. So the state is read again
+  after it. The highest rate is set before that: a Pi 5's firmware calls a clock
+  off while it is set to its lowest rate, even right after it was switched on
+  ([hardware-facts.md](hardware-facts.md)). It is asked for with
+  `MB_RawCommand()`, as the resource has a call for it only from 1.3. A rate that
+  cannot be set is let go on a Pi 4, where it costs speed only; on a Pi 5 the
+  clock then counts as off, and the block is refused.
 * **Down** (idle, nothing in the block): the server removed, the task
-  joined, the interrupt register and the clock put back as found, the slots
-  freed, the claim released, the pool shrunk.
+  joined, the interrupt register put back as found if it was taken, the clock
+  switched off if the start switched it on, the slots freed, the claim released,
+  the pool shrunk.
 * **The slots** are three (Linux's count), each a coefficient and a
   prediction-unit buffer. A session raises the size the slots are wanted at
   when it makes its frames, to its picture's Linux sizes; the task grows a
@@ -1049,8 +1060,8 @@ at its next call, a session opened while it is still up too.
 **No hardware**: without a block it supports in the device tree (a Pi 3, a Pi 5) the
 library loads and `VCB_QueryCodec()` has no rows, so the frontend answers an
 H.265 open with `VCERR_NOBACKEND`. No clock in the tree, no interrupt for the
-block, no RAM within reach, a claim refused or a version not `0x202` fails the
-open with `VCERR_TRANSPORT`.
+block, no RAM within reach, a claim refused, a block's clock that does not run or
+a version not `0x202` fails the open with `VCERR_TRANSPORT`.
 
 ---
 
@@ -1100,6 +1111,8 @@ developer guide's section 4 has the tests.
 | Three pictures in flight a session, three scratch slots for the block | Linux's counts, found enough by Raspberry Pi |
 | Scratch slots per hardware, not per session | the phases serialise on the block anyway; one place grows them |
 | One DMA pool, within the VideoCore's reach | simpler than two; ample; every frame importable |
+| The clock's state read back after switching it on | before 1.3 `mailbox.resource` returns the state asked for when the firmware ignored the request; the next register access could stop the 68k |
+| The highest rate set before the clock's state is read back | a Pi 5's firmware calls a clock at its lowest rate off, so the block would be refused after every start |
 | Frames on cache lines, the block's layout only | the ISP imports them; no pixel through the 68k for Main, no colour conversion in the backend |
 | The chain in the frontend, not in the backend | one rule serves every decoder; the backend keeps knowing one piece of hardware |
 | Several sessions, one hardware queue | a second player or a thumbnailer beside a video; the queue costs one list |
