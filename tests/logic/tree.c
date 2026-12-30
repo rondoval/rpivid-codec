@@ -112,7 +112,7 @@ static BOOL step_locate(void *context, const char *prefix, const char *operands)
 	print_hex(prefix, ".iommu", (ULONG)hw->iommu);
 	print_hex(prefix, ".clock", (ULONG)hw->clock.count);
 	/* The number at the GIC, which is what gic400.library takes */
-	logic_print_number(prefix, ".irq", (ULONG)DT_GetGicNumber(tree, &hw->irq_interrupt));
+	logic_print_number(prefix, ".irq", (ULONG)CDT_GetGicNumber(tree, &hw->irq_interrupt));
 	return TRUE;
 }
 

@@ -1,9 +1,31 @@
 {
   "amiga-cm4": {
-    "h265.1080.cpu_us_per_picture": 640,
-    "h265.1080.fps": 343.6,
-    "h265.1080_10.fps": 112.3,
-    "h265.4k.fps": 81.6
+    "h265.1080.cpu_us_per_picture": {
+      "median": 593
+    },
+    "h265.1080.fps": {
+      "median": 346.0
+    },
+    "h265.1080_10.columns_fps": {
+      "median": 317.7
+    },
+    "h265.4k.fps": {
+      "median": 82.3
+    }
   },
-  "format": 1
+  "amiga-pi5": {
+    "h265.1080.cpu_us_per_picture": {
+      "median": 603
+    },
+    "h265.1080.fps": {
+      "median": 582.5
+    },
+    "h265.1080_10.columns_fps": {
+      "median": 472.4
+    },
+    "h265.4k.fps": {
+      "median": 146.3
+    }
+  },
+  "format": 2
 }

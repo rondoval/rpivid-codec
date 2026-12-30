@@ -116,7 +116,7 @@ def test_shape_change_held(device, material):
 
 @pytest.mark.parametrize("leave_mib", LEAVE_MIB)
 @pytest.mark.covers("VCERR_NOMEM")
-def test_low_memory(device, material, leave_mib):
+def test_low_memory(device, material, reach_can_be_held, leave_mib):
     """With this much of the block's reach left: a 1080p session runs, or is refused with VCERR_NOMEM (-1), and nothing stays open."""
     with held(device, leave_mib):
         r = vctest(device, f"DECODE {material.ram('clip720.h265')} {NATIVE} NOHASH FRAMES 30", 120)

@@ -53,17 +53,33 @@ class Fixtures(Material):
 
 
 @pytest.fixture(scope="session")
-def converts_columns(device) -> bool:
+def chain_formats(device) -> set[str]:
+    """The screen formats a converter behind the decoder's 8-bit sessions writes on this machine (ChainOutputFormats):
+    the VideoCore's ISP on a Pi 4, the PiSP on a Pi 5; empty where no backend converts the block's column frames."""
+    rows = [row for row in vctest(device, "CODECS", 30).group("codec") if row["backend"] == "rpivid.codec"]
+    return set(rows[0].get("chain_output_formats", "").split(",")) - {""} if rows else set()
+
+
+@pytest.fixture(scope="session")
+def converts_columns(chain_formats) -> bool:
     """Whether a backend on this machine converts the block's column frames to a screen's formats."""
-    return any(row["kind"] == "converter" and "NV12_COL128" in row.get("input_formats", "").split(",")
-               for row in vctest(device, "CODECS", 30).group("codec"))
+    return bool(chain_formats)
 
 
 @pytest.fixture(scope="session")
 def converter(converts_columns) -> None:
-    """For a test that sees the pictures through a converter: the VideoCore's ISP, which a Pi 5 does not have."""
+    """For a test that sees the pictures through a converter."""
     if not converts_columns:
-        pytest.skip("nothing on this machine converts the block's column frames (a Pi 5)")
+        pytest.skip("nothing on this machine converts the block's column frames")
+
+
+@pytest.fixture(scope="session")
+def reach_can_be_held(device) -> None:
+    """For a test that takes the free RAM in the block's reach (VCTest HOLD). On a Pi 4 that is the lowest GiB, which
+    the VPU's ISP reaches too, and the system lives on above it. Where no VPU limits it (a Pi 5: videocore.codec lists
+    no codec) the block reaches all the RAM, and holding that would starve the Amiga itself, the test's tools included."""
+    if not any(row["backend"] == "videocore.codec" for row in vctest(device, "CODECS", 30).group("codec")):
+        pytest.skip("the block reaches all of this machine's RAM: holding it would leave the system none")
 
 
 @pytest.fixture(scope="session")

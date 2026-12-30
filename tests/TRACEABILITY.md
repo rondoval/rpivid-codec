@@ -8,7 +8,7 @@ Written by the suite's host tier (`run.sh host` rewrites it): every item the sui
 
 | Item | Tests |
 |---|---|
-| VCB_GetInfo | `test_main10.py::test_narrowed_counted` |
+| VCB_GetInfo | `test_main10.py::test_pictures_counted` |
 | VCB_QueryCodec | `test_h265.py::test_codec_row` |
 | VCB_OpenSession | `test_h265.py::test_bit_exact` |
 | VCB_CloseSession | `test_h265.py::test_bit_exact` |
@@ -30,7 +30,7 @@ Written by the suite's host tier (`run.sh host` rewrites it): every item the sui
 | Item | Tests |
 |---|---|
 | VCEV_EndOfStream | `test_h265.py::test_end_of_stream` |
-| VCEV_Error | `test_h265.py::test_refused_4k_main10` |
+| VCEV_Error | `test_main10.py::test_eight_bit_columns_by_name_are_refused` |
 | VCEV_StreamInfo | `test_robust.py::test_shape_change` |
 
 ## Errors
@@ -42,4 +42,4 @@ Written by the suite's host tier (`run.sh host` rewrites it): every item the sui
 | VCERR_NOMEM | `test_robust.py::test_low_memory` |
 | VCERR_STREAM | `test_robust.py::test_a_bad_sps_as_extradata`, `test_robust.py::test_a_bad_sps_in_the_stream` |
 | VCERR_TRANSPORT | **known gap:** needs a block that does not answer: only fault injection in the driver makes one (the user's call: none) |
-| VCERR_UNSUPPORTED | `test_conformance.py::test_refused`, `test_h265.py::test_refused_4k_main10` |
+| VCERR_UNSUPPORTED | `test_conformance.py::test_refused`, `test_main10.py::test_eight_bit_columns_by_name_are_refused` |

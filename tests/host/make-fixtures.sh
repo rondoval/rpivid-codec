@@ -7,7 +7,7 @@
 #   clip720.h265      Main, 1280x720, 300 pictures
 #   clip4k.h265       Main, 3840x2160, 48 pictures
 #   clip1080_10.h265  Main10, 1920x1080, 300 pictures
-#   clip4k_10.h265    Main10, 3840x2160, 24 pictures (the refusal past 1080p)
+#   clip4k_10.h265    Main10, 3840x2160, 24 pictures
 #   clip_shape.h265   clip720 then clip1080 end to end: a shape change mid-stream (test_robust.py)
 #   clip1080.hvcc     FFmpeg's hvcC record of clip1080, and clip1080_bare.h265 the clip without its
 #                     parameter sets (test_extradata)
@@ -19,9 +19,8 @@
 #                     limited and in full range, each saying so in its VUI (test_colours_through_the_chain)
 #
 # Each with its .framemd5 and its .colmd5, the column reference of VCTest DECODE
-# OUTFORMAT NV12_COL128 (colmd5.py), both from the host FFmpeg's decode; for the
-# 10-bit clip FFmpeg's output narrowed to 8 bits first (narrow_ref.py), as the
-# backend's pass narrows it.  MANIFEST lists what was made and from what.  The
+# OUTFORMAT NV12_COL128 or, for a 10-bit clip, NV12_10_COL128 (colmd5.py, all ten
+# bits), both from the host FFmpeg's decode.  MANIFEST lists what was made and from what.  The
 # source is the vchiq suite's sample video ($SOURCE, or its cache).
 set -euo pipefail
 HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
@@ -44,21 +43,16 @@ encode() {
 
 # references NAME SIZE: the framemd5 and the column reference, from the host FFmpeg's decode
 references() {
-	local name=$1 size=$2
+	local name=$1 size=$2 bits=8
 	local raw="$name.yuv"
-	[ -s "$name.framemd5" ] && { [ -s "$name.colmd5" ] || [ "$name" = clip4k_10 ]; } && return 0 # clip4k_10 is refused: no colmd5
+	case "$name" in *_10) bits=10 ;; esac
+	# a 10-bit clip's reference of when the backend narrowed it to 8 bits does not say "#samples": made again
+	[ -s "$name.framemd5" ] && [ -s "$name.colmd5" ] && { [ "$bits" = 8 ] || grep -q "^#samples: $bits bits" "$name.colmd5"; } && return 0
 	echo "decoding $name"
 	ffmpeg -nostdin -v error -threads 1 -i "$name.h265" -f rawvideo -y "$raw"
 	ffmpeg -nostdin -v error -i "$name.h265" -f framemd5 -y "$name.framemd5"
-	if [ "$name" = "clip1080_10" ]; then
-		python3 -I "$HERE/narrow_ref.py" "$raw" "$size" "$name.narrow8"
-		python3 -I "$HERE/colmd5.py" "$name.narrow8" "$size" "$name.colmd5" # the column reference of the narrowed frames
-	fi
-	case "$name" in
-	*_10) ;;
-	*) python3 -I "$HERE/colmd5.py" "$raw" "$size" "$name.colmd5" ;; # the column reference for VCTest (8-bit clips)
-	esac
-	rm -f "$raw"
+	python3 -I "$HERE/colmd5.py" "$raw" "$size" "$name.colmd5" --bits "$bits" # the column reference for VCTest
+	rm -f "$raw" "$name.narrow8" # the second: the 8-bit reference of a 10-bit clip, of when the backend narrowed it
 }
 
 encode clip1080    1920x1080 300 yuv420p    "scaling-list=default"
@@ -124,7 +118,7 @@ player player4k   3840x2160
 {
 	echo "# made $(date -u +%Y-%m-%dT%H:%MZ) by tests/host/make-fixtures.sh from $(basename "$SOURCE") $(sha256sum "$SOURCE" | cut -c1-16)"
 	echo "# ffmpeg: $(ffmpeg -version | head -1 | cut -d' ' -f3)"
-	for f in *.h265 *.hvcc *.mp4 *.framemd5 *.colmd5 *.narrow8 broken/*.h265 broken/EXPECT; do # clip_shape has no framemd5 of its own
+	for f in *.h265 *.hvcc *.mp4 *.framemd5 *.colmd5 broken/*.h265 broken/EXPECT; do # clip_shape has no framemd5 of its own
 		[ -f "$f" ] && printf '%s %12d %s\n' "$(sha256sum "$f" | cut -c1-16)" "$(stat -c %s "$f")" "$f"
 	done
 } > MANIFEST

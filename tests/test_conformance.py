@@ -6,7 +6,14 @@ import pytest
 from videocodectest.tools import assert_nothing_left, status, vctest
 
 LIST = Path(__file__).resolve().parent / "conformance" / "LIST"  # checked in, with the references beside it
-NATIVE = "OUTFORMAT NV12_COL128"
+
+
+TEN_BIT = set()  # the LIST's streams with 10-bit samples
+
+
+def native(name):
+    """VCTest's OUTFORMAT for a stream's frames as the block writes them: the columns of its bit depth."""
+    return "OUTFORMAT NV12_10_COL128" if name in TEN_BIT else "OUTFORMAT NV12_COL128"
 
 
 def rows(expect):
@@ -16,6 +23,8 @@ def rows(expect):
         if line.startswith("#") or not line.strip():
             continue
         f = line.split()
+        if "p10" in f[3] or "MAIN10" in f[0].upper():
+            TEN_BIT.add(f[0])
         if f[5] == expect:
             out.append((f[0], int(f[4]) if f[4].isdigit() else 0))
     return out
@@ -40,10 +49,10 @@ UNVERIFIED = {
 @pytest.mark.slow
 @pytest.mark.parametrize("name,pictures", ACCEPTED, ids=[n for n, _ in ACCEPTED])
 def test_conformance(device, material, name, pictures):
-    """Every picture of the stream the same as ffmpeg's, in the block's own layout; a Main10 stream narrowed to its top eight bits."""
+    """Every picture of the stream the same as ffmpeg's, in the block's own layout; a Main10 stream in all its ten bits."""
     if name in UNVERIFIED:
         pytest.skip(UNVERIFIED[name])
-    r = vctest(device, f"DECODE {material.ram(f'conformance/{name}.h265')} {NATIVE} REF {material.ram(f'conformance/{name}.colmd5')}", 300)
+    r = vctest(device, f"DECODE {material.ram(f'conformance/{name}.h265')} {native(name)} REF {material.ram(f'conformance/{name}.colmd5')}", 300)
     assert r.num("decode.frames") == pictures, f"{r.num('decode.frames')} pictures, ffmpeg showed {pictures}: {r.kv.get('fail')}"
     if name in KNOWN:
         assert r.kv.get("session.error") is None, r.kv.get("fail")
@@ -56,7 +65,7 @@ def test_conformance(device, material, name, pictures):
 @pytest.mark.covers("VCERR_UNSUPPORTED")
 def test_refused(device, material, name, pictures):
     """A stream the backend cannot take (a picture over 4096 or under 16 pixels a side, unequal bit depths) ends its session with VCERR_UNSUPPORTED (-6), no hang."""
-    r = vctest(device, f"DECODE {material.ram(f'conformance/{name}.h265')} {NATIVE} NOHASH", 60)
+    r = vctest(device, f"DECODE {material.ram(f'conformance/{name}.h265')} {native(name)} NOHASH", 60)
     assert r.rc == 20 and r.num("session.error", r.num("error", 0)) == -6, f"rc {r.rc}: {r.kv.get('fail')}"
 
 

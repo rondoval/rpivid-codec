@@ -95,28 +95,24 @@ def test_flush_replays(device, material):
     assert r.num("flush.stale") == 0 and r.num("flush.untimed") == 0
 
 
-@pytest.mark.covers("VCEV_Error", "VCERR_UNSUPPORTED")
-def test_refused_4k_main10(device, material):
-    """Main10 past 1080p is refused with VCERR_UNSUPPORTED (-6) at its first picture (the session's error event), no hang."""
-    r = decode(device, material, "clip4k_10.h265", "NOHASH", ref=False, timeout=60)
-    assert r.rc == 20 and r.num("session.error", r.num("error", 0)) == -6, f"rc {r.rc}: {r.kv.get('fail')}"
-
-
 @pytest.mark.covers("VCB_QueryCodec")
-def test_codec_row(device, converts_columns):
-    """VCTest CODECS: rpivid.codec has a row for 8 bits, up to 4K, and one for 10, up to 1080p; both write its columns
-    only. VC_QueryCodec() lists what the chain adds (ChainOutputFormats): with a converter for the columns (a Pi 4) the
-    screen formats test_screen decodes to are among them, without one (a Pi 5) there is nothing."""
+def test_codec_row(device):
+    """VCTest CODECS: rpivid.codec has a row for 8 bits and one for 10, both up to 4K; each writes the block's columns of
+    its depth only. VC_QueryCodec() lists what the chain adds (ChainOutputFormats): with a converter that reads the
+    row's columns (the VideoCore's ISP on a Pi 4, the PiSP on a Pi 5) the screen formats test_screen decodes to are
+    among them, without one there is nothing."""
     r = vctest(device, "CODECS", 30)
     assert r.passed, r.kv.get("fail")
-    rows = [c for c in r.group("codec") if c["backend"] == "rpivid.codec"]
+    codecs = r.group("codec")
+    rows = [c for c in codecs if c["backend"] == "rpivid.codec"]
     limits = [(row.get("bit_depth"), row["max_width"], row["max_height"], row["level"]) for row in rows]
-    assert limits == [("8", "4096", "2304", "51"), ("10", "1920", "1088", "41")], f"rpivid.codec's rows: {limits}"
-    for row in rows:
+    assert limits == [("8", "4096", "2304", "51"), ("10", "4096", "2304", "51")], f"rpivid.codec's rows: {limits}"
+    for row, columns in zip(rows, ("NV12_COL128", "NV12_10_COL128")):
         assert (row["name"], row["kind"], row["session"]) == ("H265", "decoder", "yes"), row
-        assert row.get("output_formats") == "NV12_COL128", f"writes {row.get('output_formats')}"
+        assert row.get("output_formats") == columns, f"writes {row.get('output_formats')}"
+        converted = any(c["kind"] == "converter" and columns in c.get("input_formats", "").split(",") for c in codecs)
         chained = set(row.get("chain_output_formats", "").split(","))
-        assert {"BGRA32", "RGB16"} <= chained if converts_columns else chained == {""}, f"the chain adds {sorted(chained)}"
+        assert "BGRA32" in chained if converted else chained == {""}, f"the chain adds {sorted(chained)} to {columns}"
 
 
 def test_a_screen_format_is_refused_without_a_converter(device, material, converts_columns):
@@ -130,7 +126,7 @@ def test_a_screen_format_is_refused_without_a_converter(device, material, conver
 @pytest.mark.covers("VCB_OutputFrame")
 @pytest.mark.usefixtures("converter")
 def test_through_isp(device, material):
-    """An RGB output: the frontend puts the ISP converter behind the decoder; every picture comes out, scaled to 640x360."""
+    """An RGB output: the frontend puts the machine's converter behind the decoder; every picture comes out."""
     r = vctest(device, f"DECODE {material.ram('clip720.h265')} OUTFORMAT RGBA32 NOHASH", 120)
     assert r.passed, r.kv.get("fail")
     assert r.num("decode.frames") == 300 and r.kv.get("stream.0.format") == "RGBA32"
@@ -216,9 +212,12 @@ def test_native(device, material):
 
 @pytest.mark.usefixtures("converter")
 @pytest.mark.parametrize("fmt", sorted(SCREEN_LEAST_DB))
-def test_screen(device, material, fmt):
-    """The pictures through the frontend's chain in two of the screen's formats, the ISP converting: the first one
-    against the host's conversion of the clip's colours (SCREEN_LEAST_DB: 40 dB for BGRA32, 34 for RGB16)."""
+def test_screen(device, material, fmt, chain_formats):
+    """The pictures through the frontend's chain in two of the screen's formats, the machine's converter converting:
+    the first one against the host's conversion of the clip's colours (SCREEN_LEAST_DB: 40 dB for BGRA32, 34 for
+    RGB16). A format the machine's converter does not write (RGB16 on a Pi 5) is not run."""
+    if fmt not in chain_formats:
+        pytest.skip(f"this machine's converter does not write {fmt}")
     out = f"RAM:hw/screen.{fmt.lower()}"
     r = vctest(device, f"DECODE {material.ram('clip720.h265')} OUTFORMAT {fmt} FRAMES 1 OUT {out}", 120)
     try:

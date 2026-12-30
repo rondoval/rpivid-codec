@@ -159,8 +159,12 @@ INSTALLER = "SYS:System/Installer"
 PACKAGE = "RAM:hw/pkg"
 INSTALL_LOG = "RAM:hw/install.log"
 # What installing the video libraries alone may copy: the library, its codec drivers and VCInfo
-WITH_VIDEO = {"LIBS/videocodec.library", "LIBS/videocodec/videocore.codec", "LIBS/videocodec/rpivid.codec", "C/VCInfo"}
+WITH_VIDEO = {"LIBS/videocodec.library", "LIBS/videocodec/videocore.codec", "LIBS/videocodec/rpivid.codec",
+              "LIBS/videocodec/pisp.codec", "LIBS/videocodec/ffmpegvideo.codec", "C/VCInfo"}
 PAGES_MAX = 20
+# The drawer the archive's own is renamed to: with a work tree's stamp its path is too long for a window's title, which
+# the agent tells 63 characters of and the Installer drops from its last page
+UNPACKED = "Kinora"
 
 
 def archive_of(request) -> Path:
@@ -178,7 +182,7 @@ def archive_of(request) -> Path:
 
 def window_of(archive: Path) -> str:
     """The Installer's window title's start: its script's path in the archive's drawer, which unpacks into PACKAGE."""
-    return f"{PACKAGE}/{archive.stem}/Install"
+    return f"{PACKAGE}/{UNPACKED}/Install"
 
 
 def installer_page(device, window: str):
@@ -271,6 +275,8 @@ def test_install(request, device, material, record_property):
     device.exec(f"Delete >NIL: {PACKAGE} ALL QUIET", timeout=30)
     rc, text = device.exec(f"LhA >NIL: -q x RAM:hw/kinora.lha {PACKAGE}/", timeout=120)
     assert rc == 0, f"LhA: {text}"
+    rc, text = device.exec(f"Rename {PACKAGE}/{archive.stem} {PACKAGE}/{UNPACKED}", timeout=30)
+    assert rc == 0, f"Rename: {text}"
     # the files the suites install that the Installer would copy: the archive's must be the install tree's, or the
     # Installer would put an older build over the one under test
     install_dir = Path(request.config.getoption("--install-dir"))
@@ -288,7 +294,7 @@ def test_install(request, device, material, record_property):
     device.keep("install.log", log)
     assert "Pretend: No" in log, "the Installer only pretended"
     # the script names its files by the archive's drawer: what lies under it, as the archive holds it
-    copied = {src.split(f"{archive.stem}/", 1)[-1] for src, _ in re.findall(r'Copy file "([^"]+)" to "([^"]+)"', log)}
+    copied = {src.split(f"{PACKAGE}/{UNPACKED}/", 1)[-1] for src, _ in re.findall(r'Copy file "([^"]+)" to "([^"]+)"', log)}
     record_property("copied", ", ".join(sorted(copied)))
     assert "LIBS/videocodec/rpivid.codec" in copied, "the Installer did not copy rpivid.codec"
     assert copied <= WITH_VIDEO, f"copied beyond the video libraries: {sorted(copied - WITH_VIDEO)}"
