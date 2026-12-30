@@ -1,0 +1,11 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * no-range-ops.dts - no board: the CM4 on an Emu68 without the cache range opcodes.
+ */
+/include/ "cm4-guest.dts"
+
+/ {
+	emu68 {
+		/delete-property/ dcache-range-ops;
+	};
+};
