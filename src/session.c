@@ -15,7 +15,6 @@
 #include <memory.h>
 #include <minlist.h>
 
-#include "narrow/narrow.h"
 
 /**
  * hardware_up() - The block, the task and the reset guard, for the first session.
@@ -114,7 +113,6 @@ static struct rp_session *session_alloc(struct RpividBase *base, const struct VC
 	_NewMinList(&s->pending);
 	_NewMinList(&s->returned);
 	_NewMinList(&s->frames);
-	_NewMinList(&s->tenbit);
 	_NewMinList(&s->output);
 	return s;
 }
@@ -206,7 +204,7 @@ struct rp_session *session_open(struct RpividBase *base, const struct VCSessionP
 	*error = VCERR_UNSUPPORTED;
 	if (params->Codec != VCC_H265 || params->Kind != VCK_Decoder)
 		return NULL;
-	if (params->OutputFormat != 0 && params->OutputFormat != VCF_NV12_COL128)
+	if (params->OutputFormat != 0 && params->OutputFormat != VCF_NV12_COL128 && params->OutputFormat != VCF_NV12_10_COL128)
 		return NULL;
 	*error = VCERR_NOMEM;
 	struct rp_session *s = session_alloc(base, params);
@@ -277,11 +275,11 @@ struct VCPacket *session_import_packet(struct rp_session *s, ULONG side, APTR da
  * session_import_frame() - A frame over the client's memory (VCB_ImportFrame()).
  * @s:    the session
  * @side: VCS_Output
- * @data: the memory: 64-byte aligned, within the ISP's and the block's reach, as large as a frame of the shape
+ * @data: the memory: 128-byte aligned (RP_FRAME_ALIGN), within the ISP's and the block's reach, as large as a frame of the shape
  *
  * The shape must be known: from the extradata's SPS, or from the Width
- * and Height tags, which then make the context.  A Main10 stream decodes
- * into the backend's frames only (architecture.md section 10): its imports are refused.
+ * and Height tags, which then make the context: an 8-bit one, so a Main10
+ * stream's frames are imported only once its SPS came with the extradata.
  *
  * Return: the frame, described, or NULL if refused.
  */
@@ -294,13 +292,11 @@ struct VCFrame *session_import_frame(struct rp_session *s, ULONG side, APTR data
 		if (s->params.Width == 0 || s->params.Height == 0 || shape_make(s, s->params.Width, s->params.Height, NULL) != 0)
 			return NULL;
 	}
-	if (s->bit_depth != RP_DEPTH_MAIN)
-		return NULL;
-	u32 size = s->client_columns * s->ctx.column_bytes;
+	u32 size = s->columns * s->ctx.column_bytes;
 	ULONG start = (ULONG)data;
 	if ((start & (RP_FRAME_ALIGN - 1u)) != 0 || !rp_reach_covers(s->base, start, size))
 		return NULL;
-	struct rp_frame *f = frame_make(s, data, TRUE);
+	struct rp_frame *f = frame_make(s, data);
 	if (f == NULL)
 		return NULL;
 	f->flags = RPF_AT_CLIENT; /* an import starts in the client's hands */
@@ -423,46 +419,25 @@ static struct rp_frame *output_head(const struct rp_session *s)
 }
 
 /**
- * frame_narrow() - A decoded Main10 picture narrowed into a client's frame, with what the client is told of it.
- * @s:        the session
- * @decoded:  the block's 10-bit frame, invalidated
- * @narrowed: a free narrowed frame
- */
-static void frame_narrow(struct rp_session *s, const struct rp_frame *decoded, struct rp_frame *narrowed)
-{
-	narrow_picture(decoded->buf.ptr, narrowed->buf.ptr, s->columns / RP_NARROW_IN_COLUMNS, s->ctx.column_bytes / CMDGEN_COLUMN_WIDTH);
-	narrowed->flags = decoded->flags & RPF_CORRUPT;
-	narrowed->pts = decoded->pts;
-	narrowed->key = decoded->key;
-	s->base->counters.narrowed++;
-}
-
-/**
  * poll_frame() - The head of the output for the client, once the block has decoded it.
  * @s:    the session
  * @item: the poll's item
  *
- * A Main10 picture is narrowed into a free narrowed frame first (architecture.md
- * section 10); it waits while the client holds them all.
+ * The block wrote the frame behind the 68k's cache: its lines are dropped
+ * from the cache first, so that a client that reads the picture reads the
+ * block's.
  *
  * Return: TRUE with @item filled.
  */
 static BOOL poll_frame(struct rp_session *s, struct VCItem *item)
 {
 	struct ExecBase *SysBase = s->base->SysBase;
-	struct rp_frame *decoded = output_head(s);
-	struct rp_frame *out = decoded;
-	if (decoded == NULL || (decoded->flags & RPF_DECODED) == 0)
+	struct rp_frame *out = output_head(s);
+	if (out == NULL || (out->flags & RPF_DECODED) == 0)
 		return FALSE;
-	if (s->bit_depth == RP_DEPTH_MAIN10)
-		out = narrowed_take(s);
-	if (out == NULL)
-		return FALSE;
-	Remove((struct Node *)&decoded->link);
-	decoded->flags &= ~RPF_ON_OUTPUT;
-	cache_post_dma(decoded->buf.ptr, (ULONG)decoded->buf.size, 0); /* the block wrote it: the 68k reads what it wrote */
-	if (out != decoded)
-		frame_narrow(s, decoded, out);
+	Remove((struct Node *)&out->link);
+	out->flags &= ~RPF_ON_OUTPUT;
+	cache_post_dma(out->buf.ptr, (ULONG)out->buf.size, 0); /* the block wrote it: the 68k reads what it wrote */
 	out->flags |= RPF_AT_CLIENT;
 	out->pub.Pts = out->pts;
 	out->pub.Flags = out->key ? VCFF_KeyFrame : 0;
@@ -517,9 +492,7 @@ BOOL session_poll(struct rp_session *s, struct VCItem *item)
  * @s:   the session
  * @pub: the frame
  *
- * A parse that stopped for want of a frame goes on.  A Main10 picture
- * that waited for this narrowed frame is ready for the next poll: the
- * client is told.
+ * A parse that stopped for want of a frame goes on.
  */
 void session_release_frame(struct rp_session *s, struct VCFrame *pub)
 {
@@ -529,9 +502,6 @@ void session_release_frame(struct rp_session *s, struct VCFrame *pub)
 	f->flags &= ~RPF_AT_CLIENT;
 	session_reap(s);
 	session_parse(s);
-	const struct rp_frame *waiting = output_head(s);
-	if (!f->decode_target && waiting != NULL && (waiting->flags & RPF_DECODED) != 0)
-		signal_client(s);
 }
 
 /**

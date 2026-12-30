@@ -20,7 +20,7 @@ endif()
 # (the backend ABI headers).  The headers of interrupt.library and gic400.library, which
 # emu68-common's intline.h takes the block's interrupt through, come with the toolchain
 # image (amiga-build-container).
-find_package(Emu68Common 3.0 CONFIG REQUIRED) # 3.0: DT_FindCompatible(), DT_GetClock(), dma_mem_find_window()
+find_package(Emu68Common 3.0 CONFIG REQUIRED) # 3.0: CDT_FindKeyByCompatible(), CDT_GetClock(), dma_mem_find_window()
 find_package(VideoCodec 0.8 CONFIG REQUIRED) # 0.8: VCCodecInfo.BitDepth, and videocodectest, the suite's harness
 
 option(EMU68_LTO "Link-time optimization for the backend module" ON)
@@ -76,7 +76,6 @@ add_executable(rpivid_codec
     src/stream/dpb.c
     src/stream/record.c
     src/stream/stream.c
-    src/narrow/narrow.S
     src/hw/hw.c
     src/hw/hw_locate.c
     src/hw/hw_clock.c

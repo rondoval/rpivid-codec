@@ -8,11 +8,25 @@
 - **An H.265 video no longer risks a frozen Amiga when the Pi's firmware does
   not answer:** the block is left alone unless the firmware says its clock runs,
   and the video fails to open (error `-9`).
-- Decoding on a Pi 4 is unchanged.
-- **On a Pi 5** the HEVC block is found too, but only a program that takes the
-  pictures in the block's own layout can use it: nothing on that machine converts
-  them for the screen yet, so players cannot show H.265 there. It needs an Emu68
-  whose device tree gives the block's addresses.
+- **10-bit video up to 4096x2304,** where it stopped at 1920x1088. The driver
+  no longer narrows 10-bit pictures to 8 bits itself: it hands them out as
+  decoded, and the converter behind it deals with them. On a Pi 4 or CM4 that
+  is `videocore.codec`, which narrows them as this driver did, at the same
+  cost: about 6 ms a 1080p picture, four times that at 4K, so a 10-bit 4K film
+  may not reach its full rate. **It needs `videocodec.library` and
+  `videocore.codec` 0.9**, from the same Kinora archive: with older ones a
+  10-bit video stops with error `-6`. Kinora's Install script installs them
+  together.
+- 8-bit decoding on a Pi 4 is unchanged.
+- **On a Pi 5** the HEVC block is found too, and with `pisp.codec` of
+  videocodec-library 0.9 players show H.265 there, on 24- and 32-bit screens.
+  It needs an Emu68 whose device tree gives the block's addresses. The
+  pictures' memory now starts on 128 bytes, which that converter asks for.
+- **For programmers:** the 10-bit codec row writes `VCF_NV12_10_COL128`, up to
+  4096x2304, level 5.1. A program that asks for `VCF_NV12_COL128` by name no
+  longer gets a 10-bit film narrowed: it is refused (`VCERR_UNSUPPORTED`). Ask
+  for `VCF_NV12_10_COL128`, or for no format and read `VCStreamInfo.Format`.
+  The `narrowed` counter is gone.
 - It takes its interrupt from `interrupt.library` on an Emu68 that has it, and
   from `gic400.library`, as before, on every other.
 - **For developers:** it builds with emu68-common 3.0 and needs a toolchain image with `interrupt.library`'s headers.

@@ -18,9 +18,9 @@
  */
 static APTR block_node(APTR DeviceTreeBase)
 {
-	APTR node = DT_FindCompatible(DeviceTreeBase, NULL, (CONST_STRPTR)RP_HEVC_PI4, DT_STATUS_OKAY);
+	APTR node = CDT_FindKeyByCompatible(DeviceTreeBase, NULL, (CONST_STRPTR)RP_HEVC_PI4, DT_STATUS_OKAY);
 	if (node == NULL)
-		node = DT_FindCompatible(DeviceTreeBase, NULL, (CONST_STRPTR)RP_HEVC_PI5, DT_STATUS_OKAY);
+		node = CDT_FindKeyByCompatible(DeviceTreeBase, NULL, (CONST_STRPTR)RP_HEVC_PI5, DT_STATUS_OKAY);
 	return node;
 }
 
@@ -36,8 +36,8 @@ static APTR block_node(APTR DeviceTreeBase)
 BOOL rp_block_reachable(APTR DeviceTreeBase)
 {
 	APTR node = block_node(DeviceTreeBase);
-	return node != NULL && DT_GetBaseAddressVirtual(DeviceTreeBase, node, 0) != NULL &&
-	       DT_GetBaseAddressVirtual(DeviceTreeBase, node, 1) != NULL;
+	return node != NULL && CDT_GetRegAddress(DeviceTreeBase, node, 0) != NULL &&
+	       CDT_GetRegAddress(DeviceTreeBase, node, 1) != NULL;
 }
 
 /**
@@ -48,7 +48,7 @@ BOOL rp_block_reachable(APTR DeviceTreeBase)
  */
 static APTR vpu_node(APTR DeviceTreeBase)
 {
-	return DT_FindCompatible(DeviceTreeBase, NULL, (CONST_STRPTR)RP_VPU_COMPATIBLE, DT_STATUS_OKAY);
+	return CDT_FindKeyByCompatible(DeviceTreeBase, NULL, (CONST_STRPTR)RP_VPU_COMPATIBLE, DT_STATUS_OKAY);
 }
 
 /**
@@ -57,9 +57,6 @@ static APTR vpu_node(APTR DeviceTreeBase)
  * @node:           the block's node
  * @registers:      where they go; NULL when there is no IOMMU
  *
- * "iommus" is the phandle of the IOMMU's node, which this kind of IOMMU
- * takes no further cells with.
- *
  * Return: TRUE with the answer; FALSE if there is one whose registers are unknown.
  */
 static BOOL iommu_locate(APTR DeviceTreeBase, APTR node, volatile u32 **registers)
@@ -67,11 +64,10 @@ static BOOL iommu_locate(APTR DeviceTreeBase, APTR node, volatile u32 **register
 	*registers = NULL;
 	if (DT_FindProperty(node, (CONST_STRPTR) "iommus") == NULL)
 		return TRUE;
-	APTR root = DT_OpenKey((CONST_STRPTR) "/");
-	APTR iommu = DT_FindByPHandle(DeviceTreeBase, root, DT_GetPropertyValueULONG(DeviceTreeBase, node, "iommus", 0));
-	if (DT_IsCompatible(DeviceTreeBase, iommu, (CONST_STRPTR)RP_IOMMU_COMPATIBLE))
-		*registers = DT_GetBaseAddressVirtual(DeviceTreeBase, iommu, 0);
-	DT_CloseKey(root);
+	struct dt_reference iommu;
+	if (CDT_GetReference(DeviceTreeBase, node, "iommus", "#iommu-cells", 0, &iommu) &&
+	    CDT_IsCompatible(DeviceTreeBase, iommu.key, (CONST_STRPTR)RP_IOMMU_COMPATIBLE))
+		*registers = CDT_GetRegAddress(DeviceTreeBase, iommu.key, 0);
 	return *registers != NULL;
 }
 
@@ -84,7 +80,7 @@ static BOOL iommu_locate(APTR DeviceTreeBase, APTR node, volatile u32 **register
 BOOL rp_block_locate(struct rp_hw *hw)
 {
 	APTR DeviceTreeBase = hw->DeviceTreeBase;
-	if (!DT_GetClock(DeviceTreeBase, &hw->clock))
+	if (!CDT_GetClock(DeviceTreeBase, &hw->clock))
 	{
 		Kprintf("[rpivid] no clock in the device tree\n");
 		return FALSE;
@@ -95,9 +91,9 @@ BOOL rp_block_locate(struct rp_hw *hw)
 		Kprintf("[rpivid] no HEVC block in the device tree\n");
 		return FALSE;
 	}
-	const BOOL interrupt = DT_ResolveInterrupt(DeviceTreeBase, node, 0, &hw->irq_interrupt);
-	hw->dev.base_h265 = DT_GetBaseAddressVirtual(DeviceTreeBase, node, 0);
-	hw->dev.base_irq = DT_GetBaseAddressVirtual(DeviceTreeBase, node, 1);
+	const BOOL interrupt = CDT_GetInterrupt(DeviceTreeBase, node, 0, &hw->irq_interrupt);
+	hw->dev.base_h265 = CDT_GetRegAddress(DeviceTreeBase, node, 0);
+	hw->dev.base_irq = CDT_GetRegAddress(DeviceTreeBase, node, 1);
 	if (hw->dev.base_h265 == NULL || hw->dev.base_irq == NULL || !interrupt)
 	{
 		Kprintf("[rpivid] the node has no usable reg or interrupts\n");

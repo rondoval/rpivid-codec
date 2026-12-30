@@ -81,8 +81,9 @@ number and trigger read from the device tree.
   1080p, in full range. The 10-bit one it does not read, and no other VPU
   path does: Linux's ISP driver offers the 8-bit layout only, and Linux
   shows 10-bit pictures through the display hardware or narrows them to 8
-  bits in software. Here the display hardware is P96's, so Main10 takes the
-  68k pass of section 10.
+  bits in software. Here the display hardware is P96's, so the converter
+  behind the decoder deals with the 10 bits (section 10): `videocore.codec`
+  narrows them on the 68k for the ISP, a Pi 5's `pisp.codec` reads them.
 * **Its limits,** as Linux's driver refuses them: 4:2:0 only, 8 or 10 bits,
   16 to 4096 pixels each way, 16 reference slots.
 * **It is fast.** Measured here on the CM4: about 340 pictures/s at 1080p
@@ -143,7 +144,6 @@ flowchart TD
 | Command generator | `src/cmdgen/`: `hevc_d_h265.c` (Linux's, kept), `cmdgen.c` (our plumbing, compiled into its translation unit), `hevc_d.h`, `hevc_d_hw.h`, `hevc_d_video.h`, `hevc_d_h265.h` (Linux's headers, trimmed), `linux_compat.h` (the kernel's names the kept code uses), `UPSTREAM` (the commit and blobs it comes from) |
 | The picture record | `include/v4l2_hevc_ctrls.h`: the HEVC part of Linux's `v4l2-controls.h`, taken under BSD-3-Clause |
 | Hardware | `src/hw/`: `hw_locate.c` (what the device tree says: the block, its IOMMU, the clock, the RAM within reach), `hw_clock.c` (the block's clock, through the firmware), `hw.c` (claim, registers, up and down, the reset guard's prepare), `hw_isr.c` (the interrupt server, assembly), `hw_task.c` (the decode task) |
-| Main10 | `src/narrow/narrow.S` (the narrowing pass, assembly), `narrow.h` |
 
 The stream layer and the command generator make no Exec call of their own;
 the stream layer builds on the host (section 12).
@@ -273,8 +273,7 @@ referenced and referenced while the client holds it.
 | What | Owner | Who touches it | Cache work |
 |---|---|---|---|
 | Frames (Main) | the session | the block writes, the ISP reads, a client may read | allocation leaves no line dirty; the poll invalidates each picture before it goes out, so a client that reads it sees what the block wrote |
-| Frames (Main10) | the session | the block writes, the 68k reads | allocation leaves no line dirty; the poll invalidates each before the pass |
-| Narrowed frames (Main10), one per picture out with the client | the session | the 68k writes, the ISP reads | cleaned by the converter at its import, as any picture a client writes |
+| Frames (Main10) | the session | the block writes, the converter reads: the 68k in `videocore.codec`, the PiSP in `pisp.codec` | as a Main frame's |
 | Bitstream buffers, one per picture in flight | the session | the 68k writes, the block reads | cleaned before phase 1 |
 | Command lists, one per picture in flight | the session | the 68k writes, the block reads | cleaned before phase 1 |
 | Coefficient and prediction-unit buffers, per queue slot | the hardware layer | the block only | none; grown and rerun when phase 1 reports them exhausted |
@@ -292,25 +291,19 @@ slot's scratch pair 2.5 MB; a session whose stream buffers six pictures,
 with three frames for the client, takes about 32 MB and the block's three
 slots 7.5 MB, a 4K one about four times both (section 9).
 
-**Main10** is the one place a pixel goes through the 68k. The block writes
-10-bit columns (three samples in each 32-bit word, 96 samples to a column)
-and nothing on the VPU reads them (section 2), so the poll narrows each
-picture that is ready for the client into an 8-bit frame of the same
-layout, which goes out as a Main picture would, through the same chain
-(section 4); the 10-bit frame stays the reference. A 1080p picture is 4.2 MB
-read, 3.1 MB written and a million words unpacked, in the client's task, in
-assembly. Measured: 6.1 ms per 1080p picture on the CM4
-([hardware-facts.md](hardware-facts.md)), a sixth of a 25 pictures/s frame
-period, but some 25 ms at 4K. So Main10 is offered up to 1080p and refused
-past it, as any limit is (section 11).
+**Main10** frames go out as the block wrote them: 10-bit columns (three
+samples in each 32-bit word, 96 samples to a column), as
+`VCF_NV12_10_COL128`, up to the same 4096x2304 as Main. No pixel goes
+through the 68k here. What reads the 10 bits is the converter's business
+(section 10).
 
 ### 3.5 Errors and bad streams
 
 Section 11 lists every check; in outline:
 
 * **Refused at the parameter set:** chroma other than 4:2:0, a bit depth
-  other than 8 or 10, a picture past 4096 pixels, a Main10 picture past
-  1080p (section 3.4). With the parameter sets in
+  other than 8 or 10, a picture past 4096 pixels, a depth whose columns
+  are not the ones the client asked for by name (section 10). With the parameter sets in
   `VCA_Extradata` the open refuses; in the stream, the session reports
   `VCEV_Error` and stops.
 * **A slice the parser cannot read** drops its picture: the frame it would
@@ -338,10 +331,10 @@ milliseconds for the pictures in the block, and leaves the block idle
 
 ## 4. The chain: showing the pictures
 
-No player can draw a column frame, and the 68k must not convert it (a
-Main10 picture is narrowed, not converted: it leaves the backend as 8-bit
-columns, section 10). The converter that reads the layout is
-`videocore.codec`'s ISP session.
+No player can draw a column frame, and the 68k must not convert it. The
+converter that reads the layout is `videocore.codec`'s ISP session (which
+narrows a Main10 picture to 8 bits first, section 10), or on a Pi 5
+`pisp.codec`'s.
 The frontend places it behind the decoder, and the player sees one session:
 
 ```mermaid
@@ -416,11 +409,13 @@ driver to take and leads to its registers, and none elsewhere (asked once, at
 the first query, in the caller's task). An older Emu68 for the Pi 5 has the
 node, but maps nothing of the bus it is on: no rows.
 
-On a Pi 4 the library puts the VideoCore's converter behind the decoder, and
-lists in the rows what that adds (`ChainOutputFormats`). On a Pi 5 nothing
-converts the columns, so it adds nothing there: a player finds no screen format
-in the table, an open that asks for one is refused with `VCERR_UNSUPPORTED`,
-and a program that takes the columns (`VCTest`) decodes.
+On a Pi 4 the library puts the VideoCore's converter behind the decoder, on a
+Pi 5 `pisp.codec`'s, and lists in the rows what that adds
+(`ChainOutputFormats`). Where no backend converts a row's columns (a Pi 5
+without `pisp.codec`, or a 10-bit row beside a `videocore.codec` older than
+0.9) it adds nothing: a player finds no screen format in the table, an open
+that asks for one is refused with `VCERR_UNSUPPORTED`, and a program that
+takes the columns (`VCTest`) decodes.
 
 Both rows are `VCC_H265`, `VCK_Decoder`, `VCCF_Session`, priority
 `VCB_PRIORITY_HARDWARE`, the output format `VCF_NV12_COL128` and no input
@@ -429,14 +424,16 @@ formats; they differ in the bit depth and what it allows:
 | `BitDepth` | Largest picture | `MaxLevel` | Why |
 |---|---|---|---|
 | 8 | 4096x2304 | 51 (4K at 60) | the largest 16:9 picture within the block's 4096 each way |
-| 10 | 1920x1088 | 41 (1080p at 60) | the 68k's pass costs too much past it (section 10): Main10 is refused there |
+| 10 | 4096x2304 | 51 (4K at 60) | the same: the block decodes either depth at the same rate. Whether the pictures reach the screen at that rate is the converter's (section 10) |
+
+The 8-bit row writes `VCF_NV12_COL128`, the 10-bit row `VCF_NV12_10_COL128`.
 
 `VCB_Image()` answers `VCERR_UNSUPPORTED`.
 
 `VCB_GetInfo()` reports the backend ABI it is built with, the interface
-`"HEVC 0x202"` (the block's version) while the hardware is up, and six
+`"HEVC 0x202"` (the block's version) while the hardware is up, and five
 counters: `pictures` (queued for the block), `dropped` (section 11),
-`narrowed` (section 10), `reruns` (phase 1 run again after a scratch buffer
+`reruns` (phase 1 run again after a scratch buffer
 grew), `interrupts` and `wedged`.
 
 ### 5.3 Sessions and their objects
@@ -464,16 +461,18 @@ backend ABI asks:
   library's converter row expects on import. Made at the first SPS, from
   the pool: the DPB's size (`sps_max_dec_pic_buffering_minus1 + 1`) plus
   `OutputCount` (default 3: shown, being drawn, in the ISP). Each frame has
-  its collocated motion vectors beside it, the block's only. A client's
-  frame import is taken when the shape is known, the memory is 64-byte
+  its collocated motion vectors beside it, the block's only. A frame starts
+  on 128 bytes, a column's width: the block itself asks for 64, the Pi 5's
+  converter (`pisp.codec`) for 128 of a picture it reads. A client's
+  frame import is taken when the shape is known, the memory is 128-byte
   aligned and the whole frame lies within the reach (section 9); else it answers
   NULL.
-* **Main10** adds a second set: the DPB's size plus one frames in the
-  10-bit layout, which the block decodes into, while the client's frames
-  are the `OutputCount + 1` narrowed ones (section 10). A Main10 stream
-  decodes into the backend's frames only: an import is refused once the
-  shape is known to be 10 bits, and a stream that turns out Main10 under
-  imported frames fails as a shape the client's frames do not fit.
+* **Main10** frames are the same set in the 10-bit layout (section 10). A
+  client imports them like any others once the shape is known to be 10
+  bits, that is with the SPS in the extradata; a shape the client gave by
+  `VCA_Width` and `VCA_Height` alone is an 8-bit one, and a stream that
+  turns out Main10 under such frames fails as a shape the client's frames
+  do not fit.
 * **Remaking** at a new shape waits until the client has released every
   frame of the old one, as videocodec.library promises; packets are never
   remade.
@@ -487,12 +486,12 @@ backend ABI asks:
 | `VCB_SendPacket` | section 3.3 |
 | `VCB_SendFrame` | `VCERR_BADSTATE`: a decoder takes no pictures |
 | `VCB_Poll` | section 5.5 |
-| `VCB_ReleaseFrame` | the frame back from the client; one that is no reference and not waiting for output is free. A parse that stopped for want of a frame goes on, and a Main10 picture that waited for a narrowed frame is ready: the client is signalled |
+| `VCB_ReleaseFrame` | the frame back from the client; one that is no reference and not waiting for output is free. A parse that stopped for want of a frame goes on |
 | `VCB_ReleasePacket` | nothing: a decoder has no output packets |
 | `VCB_Flush` | a seek: the pictures queued and not started dropped, those in the block waited for; the DPB emptied with no output; the next picture taken as an IRAP with `NoRaslOutputFlag` 1 (section 6.3); every packet returned at the next poll; the client's frames stay with it |
 | `VCB_SetAttrs` | `SigTask` and `SigMask` taken; an output geometry ignored: a decoder's native output has none, the chain's converter has it |
 | `VCB_CloseSession` | section 3.2; a close always succeeds |
-| `VCB_OutputFrame` | ABI 1.1: the session's `index`th client frame (8-bit columns: a Main frame, or a Main10 narrowed one), NULL past the last or before the shape is known; when the shape arrives the frontend imports them all into the chain's converter (section 4) |
+| `VCB_OutputFrame` | ABI 1.1: the session's `index`th frame (8-bit columns of a Main stream, 10-bit ones of a Main10 stream), NULL past the last or before the shape is known; when the shape arrives the frontend imports them all into the chain's converter (section 4) |
 
 ### 5.5 A poll
 
@@ -505,9 +504,7 @@ then hands out the first that applies:
 2. The oldest event (`VCEV_Error` ends everything after it).
 3. A returned packet, or an own packet not yet handed out.
 4. The head of the output queue when it is decoded: invalidated in the
-   68k's cache, and a Main picture goes out as it is; a Main10 picture is
-   narrowed into a free narrowed frame first (section 10), and waits if
-   none is free. `Pts` is the packet's that held the picture's first slice;
+   68k's cache, and it goes out as it is, at either depth. `Pts` is the packet's that held the picture's first slice;
    `Flags` carries `VCFF_KeyFrame` for an IRAP picture.
 5. `VCEV_EndOfStream`, once the output queue is empty after the end mark
    and nothing is in flight.
@@ -980,7 +977,7 @@ on a 64-byte line.
 | Buffer | Per | Size at 1080p, 4K | Made | Grows |
 |---|---|---|---|---|
 | 8-bit frame | frame | columns x lines x 128: 3.1 MB, 12.5 MB | first SPS, a new shape | no |
-| 10-bit frame (Main10) | the DPB's size plus one | columns (a multiple of 4) x lines x 128: 4.2 MB | first SPS | no |
+| 10-bit frame (Main10) | frame | columns (96 samples each, a multiple of 4) x lines x 128: 4.2 MB, 16.6 MB | first SPS, a new shape | no |
 | collocated vectors | frame | 128 KiB, 512 KiB | with the frame | no |
 | bitstream | picture in flight (3) | Linux's: 768 KiB, 3 MiB | first SPS | by Linux's steps, up to 16 MiB |
 | command list | picture in flight (3) | 64 KiB | session open | by copy, up to 8 MiB |
@@ -993,7 +990,8 @@ The unit buffer, the stream state and the slice parameters are ordinary
 memory, not the pool's. Adding up, a 1080p Main session with a
 six-picture DPB and three frames for the client takes about 32 MB, and the
 block's slots 7.5 MB; a 4K one about 126 MB and 30 MB; a 1080p Main10 one
-about 46 MB (seven 10-bit frames, four narrowed). Without the memory the
+about 42 MB and a 4K Main10 one about 165 MB (the same count of frames, a
+third larger each), beside what the converter takes. Without the memory the
 open or the first SPS answers `VCERR_NOMEM`, the latter as `VCEV_Error`; a
 buffer that cannot grow fails its picture and keeps the old buffer.
 
@@ -1001,33 +999,37 @@ buffer that cannot grow fails its picture and keeps the old buffer.
 
 ## 10. Main10
 
-A Main10 session is refused past 1920 x 1088 (section 11): the pass costs
-6.1 ms a picture at 1080p and four times that at 4K
-([hardware-facts.md](hardware-facts.md)).
+The block decodes a Main10 stream into 10-bit columns, and the backend hands
+them out as they are: `VCF_NV12_10_COL128`, from a codec row of its own, with
+the limits of Main.
 
-* **Frames.** The block decodes into the 10-bit frames: the DPB's size plus
-  one, in the 10-bit layout of 96 samples to a column, their column count
-  rounded up to a multiple of four so that the pass works in whole groups
-  (the block writes the picture's columns, and the pass narrows the rest
-  into columns past the picture). The client's frames are the
-  `OutputCount + 1` narrowed ones, 8-bit columns, three for each group of
-  four; `VCStreamInfo.Width` and the frames' `Width` say how many.
-* **The pass** is a group pass repeated over the groups, in assembly: four
-  input columns to three output columns a line, every pointer advancing
-  through its column, the top eight bits of each sample taken. Truncation,
-  as decided: a rounding pass would cost more for a difference below the
-  ISP's own conversion.
-* **When.** At the poll, step 4 of section 5.5: the head of the output
-  queue is decoded and a narrowed frame is free, so the poll narrows into
-  it, gives it the picture's `Pts`, flags and crop, and hands it out
-  (`narrowed` counted). The 10-bit frame was bumped already, so it is free
-  as soon as it is no reference. With no narrowed frame free, the poll goes
-  on to what else it has and the head waits for a release, which signals
-  the client.
-* **Cache.** The poll invalidates the 10-bit frame before the pass, so the
-  68k reads what the block wrote. The narrowed frame's lines stay dirty in
-  the 68k's cache until the converter's import cleans them, which it does
-  for every picture it is sent.
+* **Frames.** One set, as for Main: the block decodes into the frames the
+  client gets. A column holds 96 samples a line, three in each 32-bit word.
+  The column count is rounded up to a multiple of four, so that four 10-bit
+  columns always stand where three 8-bit ones would, which is how a converter
+  that narrows the picture works; the block writes only the picture's own
+  columns. `VCStreamInfo.Width` and the frames' `Width` count samples:
+  columns x 96.
+* **Who reads the 10 bits.** The converter the frontend puts behind the
+  decoder (section 4). `videocore.codec` (0.9 and later) narrows each picture
+  to 8-bit columns on the 68k, the top eight bits of every sample, for the
+  ISP, which reads no 10 bits: 6.1 ms a 1080p picture on a CM4
+  ([hardware-facts.md](hardware-facts.md)), so about 25 ms at 4K, where a
+  film may not reach its rate. `pisp.codec` on a Pi 5 gives the frames to the
+  PiSP Back End, which reads them. This backend used to narrow the
+  pictures itself, into a second set of frames, and refused Main10 past
+  1920x1088 for the cost; the pass is now the converter's that needs it.
+* **An older `videocore.codec`** reads no 10-bit columns: with it a Main10
+  film fails as the converter opens (`VCERR_UNSUPPORTED`). The two are
+  installed together.
+* **A format asked for by name.** A client that names `VCF_NV12_COL128` or
+  `VCF_NV12_10_COL128` as its output gets frames of that format or none: a
+  stream of the other depth is refused with `VCERR_UNSUPPORTED`, at the open
+  with the SPS in the extradata, else as `VCEV_Error` at its first picture.
+  A client that names no format gets the stream's and reads
+  `VCStreamInfo.Format`.
+* **Cache.** As for Main: the poll invalidates the frame before it goes out,
+  so a converter that reads it with the 68k reads what the block wrote.
 
 ---
 
@@ -1042,8 +1044,8 @@ that breaks the standard:
 |---|---|
 | `chroma_format_idc` not 1; a bit depth not 8 or 10, or luma and chroma depths that differ | unsupported |
 | a picture under 16 or over 4096 pixels either way | unsupported |
-| Main10 past 1920 x 1088 luma samples | unsupported |
-| a Main10 stream under the client's imported frames (section 5.3) | badparam |
+| a stream whose bit depth gives other columns than the client's `VCA_OutputFormat` names (section 10) | unsupported |
+| a Main10 stream under frames the client imported for an 8-bit shape (section 5.3) | badparam |
 | an SPS or PPS multilayer, 3D or screen-content extension, or a range extension with a tool switched on (section 6.2) | unsupported |
 | `log2_max_pic_order_cnt_lsb_minus4` over 12; `sps_max_dec_pic_buffering_minus1` over 15; reorder pictures over the buffering; a CTB not 16 to 64; a transform block over 32, over the CTB, or not under the smallest coding block; a transform hierarchy depth over `CtbLog2SizeY - MinTbLog2SizeY`; over 64 short-term sets or 32 long-term candidates (Linux's SPS checks) | stream |
 | `chroma_format_idc` over 3; a bit depth over 16; a conformance window that leaves no picture; a PCM sample deeper than the picture's, or a PCM block outside the coding block to `Min(CtbLog2SizeY, 5)` range; a short-term set's `delta_poc_s0/s1_minus1` or `abs_delta_rps_minus1` over 32767; a scaling list reference before the first list, a DC value of 0 or over 255, a delta outside -128 to 127, a factor of 0 (the standard's other SPS ranges) | stream |
@@ -1134,8 +1136,7 @@ developer guide's section 4 has the tests.
 | Several sessions, one hardware queue | a second player or a thumbnailer beside a video; the queue costs one list |
 | The output order decided at parse time by the stream layer, readiness by the hardware layer | the standard's process needs POCs and counts, not pixels; the block only says when |
 | A missing reference substituted, not dropped | a seek into an open GOP keeps moving; the next IRAP repairs |
-| Main10 through a 68k pass to 8-bit columns | the block has no 8-bit output and nothing on the VPU reads its 10-bit layout: Linux shows it through the display hardware, which is P96's here. One narrowing pass per picture is the only way to the ISP; measured at 6 ms per 1080p picture, which buys 1080p and not 4K |
-| Truncation for Main10 | rounding costs more for a difference below the ISP's own conversion |
+| Main10 frames handed out as decoded, the narrowing left to the converter | the block has no 8-bit output, and what can read 10 bits differs by machine: a Pi 5's PiSP reads them, the VideoCore's ISP does not. A pass here cost every machine 6 ms a 1080p picture and a second set of frames, and kept Main10 to 1080p |
 
 ---
 
@@ -1169,17 +1170,18 @@ the backend.
   command list does not wedge it (the block decodes a wrong picture and goes
   on, [hardware-facts.md](hardware-facts.md)); another way to wedge it is
   needed first.
-* **4K Main10.** Refused, at 25 ms a picture for the pass alone. The
+* **4K Main10 on a Pi 4.** Decoded, but `videocore.codec`'s narrowing takes
+  the 68k about 25 ms a picture, so a film at 30 pictures a second or more
+  may not keep its rate. The
   firmware's own renderer may put 10-bit columns on the HDMI output
   straight, as Linux's display driver does, but as a layer outside Intuition
   and P96, full screen only: not pursued.
 * **Field-coded streams** decode as frames; nothing weaves them. The
   picture timing SEI is not read: `pic_struct` is 0 and no frame is marked
   interlaced.
-* **Showing the pictures on a Pi 5.** Its firmware has no codecs and no ISP a
-  program can use through `vchiq.device`. The chip has the PiSP Back End
-  (`raspberrypi,pispbe` in the device tree), behind the same IOMMU as the block:
-  it reads this column layout, in 8 and 10 bits. A probe on the PI5 had it turn
-  1080p frames into 32-bit RGB in 3 to 4 ms. It needs each frame at a multiple of
-  128 bytes, and this backend's lie at multiples of 64. No backend uses it yet.
+* **A Pi 5** shows the pictures through `pisp.codec` (videocodec-library),
+  which drives the chip's PiSP Back End: it reads this column layout in 8
+  and 10 bits and needs each frame at a multiple of 128 bytes, which is why
+  the frames start there (section 5.3). It writes 24- and 32-bit pixels
+  only, so a 16-bit screen gets no picture there.
 * **The ISP's row alignment**, 16 or 32 ([hardware-facts.md](hardware-facts.md)).

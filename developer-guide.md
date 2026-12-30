@@ -52,8 +52,9 @@ s = VC_OpenSessionTags(VCA_Codec, VCC_H265, VCA_Kind, VCK_Decoder,
 | Stream | Taken |
 |---|---|
 | Main (8 bits, 4:2:0) | 16 to 4096 pixels either way; the codec row says 4096x2304, the largest 16:9 |
-| Main10 (10 bits, 4:2:0) | up to 1920x1088; shown at 8 bits: the 68k keeps the top eight bits of every sample, about 6 ms a 1080p picture |
-| Main10 past 1920x1088, 4:2:2, 4:4:4, 12 bits, luma and chroma depths that differ | refused, `VCERR_UNSUPPORTED` (-6) |
+| Main10 (10 bits, 4:2:0) | the same sizes, from a codec row of its own. The frames are 10-bit columns (`VCF_NV12_10_COL128`); the converter behind the decoder makes a screen's pixels of them (`videocore.codec` narrows them to 8 bits on the 68k, about 6 ms a 1080p picture; `pisp.codec` reads them) |
+| 4:2:2, 4:4:4, 12 bits, luma and chroma depths that differ | refused, `VCERR_UNSUPPORTED` (-6) |
+| a film of the other bit depth than the column format the program asked for by name (`VCA_OutputFormat`) | refused, `VCERR_UNSUPPORTED`: ask for no format and read `VCStreamInfo.Format` to take either |
 | multilayer, 3D or screen-content extensions; range extension tools switched on | refused, `VCERR_UNSUPPORTED`; units of a layer other than the base one are skipped, so the base layer of a layered stream plays |
 | a stream that breaks the standard's limits (Linux's SPS and PPS checks) | refused, `VCERR_STREAM` (-8) |
 
@@ -118,12 +119,12 @@ says.
 ### 1.6 Memory and speed
 
 A session's pictures live in Fast RAM within the VideoCore's reach (the
-lowest GiB on a Pi 4): about 40 MB at 1080p, 160 MB at 4K, 55 MB for 1080p Main10,
+lowest GiB on a Pi 4): about 40 MB at 1080p, 160 MB at 4K, a third more for Main10,
 taken at the open (with extradata) or at the first SPS, and given back at
 the close. `VCERR_NOMEM` (-1) when there is not that much.
 
-The block decodes about 340 1080p pictures a second, about 80 at 4K and 112
-at 1080p Main10 (the 68k's pass included). The 68k spends about 0.7 ms on a
+The block decodes about 340 1080p pictures a second, about 80 at 4K and
+about 317 at 1080p Main10. The 68k spends about 0.7 ms on a
 1080p Main picture, the library's calls, the header parsing and the block's
 command list together, in the program's own calls: the backend has one task
 of its own, which only feeds the block. Two sessions share the block.
@@ -142,7 +143,6 @@ The counters, also in `VCTest STATUS`:
 |---|---|
 | `pictures` | pictures queued for the block |
 | `dropped` | pictures not decoded (section 1.4) |
-| `narrowed` | Main10 pictures narrowed to 8 bits by the 68k |
 | `reruns` | phase 1 run again after a scratch buffer grew |
 | `interrupts` | the block's interrupts |
 | `wedged` | times the block stopped answering (section 6) |
@@ -194,12 +194,12 @@ inside Kinora with its source swapped in (`KINORA_RPIVID_SOURCE_DIR`).
 ### 4.1 The references
 
 Every picture is held to FFmpeg's software decoder, bit for bit. `VCTest
-DECODE ... OUTFORMAT NV12_COL128 REF file` hashes each frame the session
+DECODE ... OUTFORMAT NV12_COL128 REF file` (`NV12_10_COL128` for a Main10 stream) hashes each frame the session
 gives out, the visible window only, column by column, luma lines then chroma
 lines, so the padding the block writes does not count. `tests/host/colmd5.py`
 places FFmpeg's pictures in the column layout and hashes them the same way;
-a Main10 stream's pictures are first truncated to 8 bits as the backend's
-pass narrows them (`tests/host/narrow_ref.py`).
+with `--bits 10` a Main10 stream's, in the 10-bit columns, every sample's
+ten bits hashed as two bytes.
 
 A difference is a failure: there is no tolerance on decoded pictures. The
 only tolerance is on pictures through the ISP's colour conversion, held to
@@ -215,7 +215,7 @@ whose reference FFmpeg dithers.
    `tests/.cache/source/`, beside this repository in Kinora's `external/`),
    each with its `.framemd5` and
    `.colmd5` from the host's FFmpeg: Main at 720p, 1080p and 4K, Main10 at
-   1080p and 4K (the refusal past 1080p), a shape change, the extradata
+   1080p and 4K, a shape change, the extradata
    pair, the colour bars, and the players' MP4s, encoded straight into the
    container. Its head lists each; `MANIFEST` records what it made, with
    sizes and SHA-256s.
@@ -243,7 +243,10 @@ always agree (8.0 loses reference pictures of `NUT_A_ericsson_5` and
 it is given, and a new reference is held to the hardware's decode before it
 is kept. Five streams refuse by design: `PICSIZE_A` to `_D` (pictures over
 4096 or under 16 pixels) and `TSUNEQBD_A_MAIN10` (unequal bit depths); v1
-has no Main10 past 1080p, which is why the 4K Main10 clip exists.
+has no Main10 past 1080p, which is why the 4K Main10 clip exists. The ten
+Main10 streams' references hold all ten bits (made with FFmpeg 8.0, which
+gave the same as the checked-in 8-bit ones when narrowed); the CM4 decodes
+all ten bit exact against them.
 `VPSSPSPPS_A_MainConcept_1` (six pictures of six sizes) is decoded whole by
 no FFmpeg, so it is checked for parsing and output order only.
 
@@ -315,7 +318,7 @@ target made; it must be of the installed build). Each run leaves
 | `test_h265.py` | the decoder through VCTest: bit exact, extradata, the column frames whole, the chain and two screen formats, two sessions, flush, the end mark, imports, the backend's refusals, the rate, the 68k's cost, a reset |
 | `test_robust.py` | packets cut anywhere, the damaged streams, shape changes, low memory, bad parameter sets |
 | `test_conformance.py` | the conformance set (`slow`): every stream bit exact or refused as `LIST` says; the two `SAODBLK` streams `xfail` ([docs/hardware-facts.md](docs/hardware-facts.md)) |
-| `test_main10.py` | Main10 bit exact against the truncation, its counter, its rate, the refusal past 1080p |
+| `test_main10.py` | Main10 at 1080p and 4K bit exact in all ten bits, the pictures counted, its rate, a column format asked for by name refusing a film of the other depth, Main10 through a converter |
 | `test_players.py` | Kinora playing 1080p and 4K in its window at the film's rate; VCPlay; `test_install`, Kinora's archive through its Installer, the video libraries with `rpivid.codec` (`reboot`) |
 
 Most tests take the column frames, so they also run on a Pi 5. Those that see the
@@ -357,7 +360,8 @@ writes them, and the diff is read before a commit.
 * The ISP's conversion itself: videocodec-library's suite covers it.
 * Field-coded streams as fields: decoded as frames, checked bit exact as
   frames; nothing weaves them.
-* Real-time playback of 4K Main10: refused, so never attempted.
+* Real-time playback of 4K Main10: decoded bit exact, but its rate on a
+  screen is the converter's and is not held to a number.
 * `VCERR_TRANSPORT`, a block that stops answering: only fault injection in
   the driver could make one, and there is none. It is the one known gap in
   `tests/TRACEABILITY.md`.
@@ -369,7 +373,7 @@ writes them, and the diff is read before a commit.
 [AGENTS.md](AGENTS.md) has the layers and what each may include. In short:
 `src/stream/` reads the stream (and builds on the host), `src/cmdgen/` turns
 a picture's record into the block's command list, `src/hw/` drives the
-block, `src/narrow/` is the Main10 pass, and `src/session*.c` and
+block, and `src/session*.c` and
 `src/rpivid_*.c` tie them to the backend interface.
 
 ### 5.1 The command generator from Linux

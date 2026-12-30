@@ -47,7 +47,7 @@
 #define RP_TASK_STACK 8192             /* the decode task's stack in bytes */
 #define RP_TICK_MS 250                 /* the wedge watch while a phase runs */
 #define RP_WEDGE_US 1000000u           /* a phase older than this is a wedged block */
-#define RP_FRAME_ALIGN (1u << HEVC_D_UNIT_SHIFT) /* what a frame's memory is aligned to: the block's 64-byte unit, a cache line too */
+#define RP_FRAME_ALIGN 128u            /* what a frame's memory is aligned to: a column's bytes, which the Pi 5's converter (pisp.codec) needs of a picture it reads; twice the block's own unit */
 
 /* Where a picture is on its way through the block */
 enum rp_picture_state : u8
@@ -170,7 +170,6 @@ struct rp_counters
 {
 	u32 pictures; /* queued for the block */
 	u32 dropped;  /* pictures not decoded (architecture.md section 11) */
-	u32 narrowed; /* Main10 pictures narrowed to 8 bits by the 68k (architecture.md section 10) */
 };
 
 /* Whether the device tree has the block, as rpivid_codecs.c asks once */

@@ -442,9 +442,9 @@ static enum unit_result picture_begin(struct rp_session *s, u32 type, u32 tempor
  */
 static enum unit_result shape_for_picture(struct rp_session *s, const struct rp_record *rec)
 {
-	if (rp_main10_too_large(rec->bit_depth, rec->width, rec->height))
+	if (rp_depth_refused(s, rec->bit_depth))
 	{
-		session_fail(s, VCERR_UNSUPPORTED, "Main10 past 1080p");
+		session_fail(s, VCERR_UNSUPPORTED, "the stream's bit depth gives other frames than asked for");
 		return UNIT_STOP;
 	}
 	if (s->ctx_ready && rec->width == s->width && rec->height == s->height && rec->bit_depth == s->bit_depth)
@@ -858,7 +858,7 @@ LONG extradata_feed(struct rp_session *s, const u8 *data, u32 size)
 		const struct rp_sps *sps = &s->stream->sps[id];
 		if (!sps->valid)
 			continue;
-		if (rp_main10_too_large(sps->bit_depth_luma, sps->width, sps->height))
+		if (rp_depth_refused(s, sps->bit_depth_luma))
 			return VCERR_UNSUPPORTED;
 		return shape_from_sps(s, sps);
 	}

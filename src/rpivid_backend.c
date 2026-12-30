@@ -66,7 +66,7 @@ static void add_counter(struct VCInfo *info, const char *name, ULONG value)
  * @base: the library base (A6)
  *
  * The interface is the block's version while it is up; the counters are
- * pictures (queued), dropped, narrowed, reruns, interrupts and wedged
+ * pictures (queued), dropped, reruns, interrupts and wedged
  * (architecture.md section 5.2).
  *
  * Return: 0, or VCERR_BADPARAM for a structure too small for the ABI version.
@@ -91,7 +91,6 @@ LONG VCB_GetInfo(struct VCInfo *info asm("a0"), struct RpividBase *base asm("a6"
 		_SNPrintf(all.Interface, sizeof(all.Interface), (CONST_STRPTR) "HEVC 0x%lx", (ULONG)HEVC_D_VERSION);
 	add_counter(&all, "pictures", base->counters.pictures);
 	add_counter(&all, "dropped", base->counters.dropped);
-	add_counter(&all, "narrowed", base->counters.narrowed);
 	add_counter(&all, "reruns", base->hw.reruns);
 	add_counter(&all, "interrupts", base->hw.isr.count);
 	add_counter(&all, "wedged", base->hw.wedges);

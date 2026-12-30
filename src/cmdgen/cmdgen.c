@@ -82,6 +82,7 @@ size_t hevc_d_bit_buf_size(const unsigned int w, const unsigned int h, const uns
  * @dev:   the block
  * @hwbuf: filled in
  * @size:  bytes
+ * @align: what its address is a multiple of: HWBUF_UNIT, or more for a reader that asks for it
  *
  * Whole cache lines, zeroed, then cleaned and invalidated so that no line of
  * it is in the 68k's cache: what the block writes there the 68k reads only
@@ -89,10 +90,10 @@ size_t hevc_d_bit_buf_size(const unsigned int w, const unsigned int h, const uns
  *
  * Return: 0, or -ENOMEM with @hwbuf empty.
  */
-int hwbuf_alloc(struct hevc_d_dev *const dev, struct hevc_d_hwbuf *const hwbuf, const size_t size)
+int hwbuf_alloc(struct hevc_d_dev *const dev, struct hevc_d_hwbuf *const hwbuf, const size_t size, const u32 align)
 {
 	hwbuf->size = size;
-	hwbuf->ptr = dma_zalloc(dev->pool, 1u << HEVC_D_UNIT_SHIFT, (ULONG)size); /* the block's 64-byte unit, a cache line too */
+	hwbuf->ptr = dma_zalloc(dev->pool, align, (ULONG)size);
 	if (hwbuf->ptr == NULL)
 	{
 		hwbuf->addr = 0;
@@ -134,7 +135,7 @@ int hwbuf_realloc_new(struct hevc_d_dev *const dev, struct hevc_d_hwbuf *const h
 	struct hevc_d_hwbuf bnew;
 	if (size == hwbuf->size)
 		return 0;
-	if (hwbuf_alloc(dev, &bnew, size))
+	if (hwbuf_alloc(dev, &bnew, size, HWBUF_UNIT))
 		return -ENOMEM;
 	hwbuf_free(dev, hwbuf);
 	*hwbuf = bnew;
@@ -154,7 +155,7 @@ int hwbuf_realloc_copy(struct hevc_d_dev *const dev, struct hevc_d_hwbuf *const 
 	struct hevc_d_hwbuf bnew;
 	if (newsize <= hwbuf->size)
 		return 0;
-	if (hwbuf_alloc(dev, &bnew, newsize))
+	if (hwbuf_alloc(dev, &bnew, newsize, HWBUF_UNIT))
 		return -ENOMEM;
 	memcpy(bnew.ptr, hwbuf->ptr, hwbuf->size);
 	hwbuf_free(dev, hwbuf);
@@ -256,7 +257,7 @@ int cmdgen_ctx_init(struct hevc_d_ctx *const ctx, struct hevc_d_dev *const dev, 
 		de->decode_order = i;
 		de->cmd_max = CMD_BUFFER_SIZE_INIT;
 		de->state = HEVC_D_DECODE_END;
-		if (hwbuf_alloc(dev, &de->cmd, de->cmd_max * sizeof(u64)))
+		if (hwbuf_alloc(dev, &de->cmd, de->cmd_max * sizeof(u64), HWBUF_UNIT))
 			goto fail;
 	}
 	return 0;
@@ -334,7 +335,7 @@ struct hevc_d_q_aux *cmdgen_aux_alloc(struct hevc_d_ctx *const ctx)
 	struct hevc_d_q_aux *const aq = AllocVec(sizeof(*aq), MEMF_PUBLIC | MEMF_CLEAR);
 	if (aq == NULL)
 		return NULL;
-	if (hwbuf_alloc(ctx->dev, &aq->col, ctx->colmv_picsize))
+	if (hwbuf_alloc(ctx->dev, &aq->col, ctx->colmv_picsize, HWBUF_UNIT))
 	{
 		FreeVec(aq);
 		return NULL;

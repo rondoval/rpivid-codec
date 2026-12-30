@@ -60,7 +60,8 @@ void cmdgen_phase2_regs(struct hevc_d_dev *dev, struct hevc_d_dec_env *de);
 
 /* buffers the block touches, from the pool: whole cache lines, zeroed and cleaned;
  * hwbuf_realloc_copy() is in hevc_d.h, as the kept code calls it too */
-int hwbuf_alloc(struct hevc_d_dev *dev, struct hevc_d_hwbuf *hwbuf, size_t size);
+#define HWBUF_UNIT (1u << HEVC_D_UNIT_SHIFT) /* the least alignment of a buffer: the block's 64-byte unit, a cache line too */
+int hwbuf_alloc(struct hevc_d_dev *dev, struct hevc_d_hwbuf *hwbuf, size_t size, u32 align);
 void hwbuf_free(struct hevc_d_dev *dev, struct hevc_d_hwbuf *hwbuf);
 int hwbuf_realloc_new(struct hevc_d_dev *dev, struct hevc_d_hwbuf *hwbuf, size_t size);
 

@@ -15,8 +15,8 @@ A register probe, run from `RAM:` with no serial log.
 
 * **Reachable as the device tree says.** The node's `compatible` is
   `brcm,bcm2711-hevc-dec`, then `raspberrypi,hevc-dec`; the two `reg` records come back
-  through `DT_GetBaseAddressVirtual()` as `0xF8B00000` (the registers) and
-  `0xF8B10000` (the interrupt control block); `DT_GetInterrupt()` gives 130
+  through `CDT_GetRegAddress()` as `0xF8B00000` (the registers) and
+  `0xF8B10000` (the interrupt control block); `CDT_GetGicNumber()` gives 130
   (SPI 98). No Emu68 change needed.
 * **The clock runs already.** Clock 11 is on at boot, at 500000992 Hz; the
   firmware's maximum (tag `0x30004`) is 500000000. Setting the maximum
@@ -117,7 +117,8 @@ with ffmpeg's conversion of the same charts.
   encodings and `Y10C` is not one of them; `SAND` is. (`VCInfo COMPONENTS`,
   a firmware survey since removed, showed the input's list as "none given":
   it asked differently.) So Main10
-  cannot be shown through the ISP. Linux agrees: its ISP driver carries the
+  cannot be shown through the ISP as it is: `videocore.codec` narrows it to
+  8 bits first (architecture.md section 10). Linux agrees: its ISP driver carries the
   8-bit column format only, and its 10-bit HEVC pictures go to the display
   hardware or through software.
 
@@ -138,7 +139,9 @@ with ffmpeg's conversion of the same charts.
 
 ### The Main10 pass
 
-The pass (now `src/narrow/narrow.S`) timed alone, from `RAM:` at task
+The pass that narrows a 10-bit picture to 8 bits was this backend's when
+these were measured. It is `videocore.codec`'s now (videocodec-library,
+`videocore/src/narrow.S`), the same code. Timed alone, from `RAM:` at task
 priority 6 (above Executive's reach).
 
 * **About 6.1 ms per 1920x1080 picture** (6194 and 6089 us in two runs),
@@ -164,15 +167,23 @@ priority 6 (above Executive's reach).
   in the block's own column layout (`colmd5` references), two sessions at
   once included; the end mark comes after the last picture; a flush at
   picture 100 drops nothing stale.
-* **Main10 is bit exact** against the host's truncation of FFmpeg's 10-bit
-  output: all 300 pictures of the 1080p Main10 clip, through the 68k's pass
-  in the client's task. The session's rate with the pass is 112.3
-  pictures/s at 1080p (8.9 ms a picture against 3.5 ms in the block: the
-  pass and the frontend's calls are the rest), against 346 for Main. 4K
-  Main10 is refused at its first picture with `VCERR_UNSUPPORTED`.
+* **Main10 was bit exact while the backend narrowed it,** against the host's
+  truncation of FFmpeg's 10-bit output: all 300 pictures of the 1080p Main10
+  clip, through the 68k's pass in the client's task. The session's rate with
+  the pass was 112.3 pictures/s at 1080p (8.9 ms a picture against 3.5 ms in
+  the block: the pass and the frontend's calls were the rest), against 346
+  for Main, and 4K Main10 was refused.
+* **Main10 as decoded is bit exact in all ten bits** (2026-12-28, CM4 and
+  PI5): the 300 pictures of the 1080p clip, the 24 of the 4K clip and, on
+  the CM4, the ten Main10 conformance streams, each sample's ten bits
+  against FFmpeg's. Without the pass the session gives 317 pictures a second
+  at 1080p Main10 on the CM4 (340 for Main in the same run) and 480 on the
+  PI5. Through a converter every picture of both clips came out, on the CM4
+  (`videocore.codec` narrowing) and on the PI5 (`pisp.codec`); the rate on
+  screen was not measured.
 * **The conformance set, 147 streams:** the five the backend refuses by
   design refuse with `VCERR_UNSUPPORTED` and no hang. Of the 142 it decodes,
-  ten of them Main10 (narrowed, against the truncation), 139 are bit exact,
+  ten of them Main10 (then narrowed, against the truncation), 139 are bit exact,
   with slices, dependent slices, tiles, wavefronts, entry points, AMP, PCM,
   scaling lists, long-term references, CRA and RASL handling, weighted
   prediction, a conformance window. The three others:

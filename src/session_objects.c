@@ -13,7 +13,6 @@
 #include <memory.h>
 #include <minlist.h>
 
-#include "narrow/narrow.h"
 
 /* ---- signals and events ---------------------------------------------------------- */
 
@@ -160,30 +159,18 @@ void packets_free(struct rp_session *s)
 /* ---- frames ------------------------------------------------------------------------ */
 
 /**
- * block_frames() - The list of the frames the block decodes into.
- * @s: the session
- *
- * Return: the 10-bit frames of a Main10 session, else the client's frames.
- */
-static struct MinList *block_frames(struct rp_session *s)
-{
-	return s->bit_depth == RP_DEPTH_MAIN10 ? &s->tenbit : &s->frames;
-}
-
-/**
  * frame_describe() - The frame's public geometry, from the session's shape.
  * @s: the session, its context made
  * @f: the frame
  *
- * A 10-bit frame has no public format: nobody but the block and the pass
- * sees it.
+ * A Main10 frame is the block's 10-bit columns: 96 samples across each.
  */
 static void frame_describe(const struct rp_session *s, struct rp_frame *f)
 {
 	f->pub.Size = sizeof(f->pub);
 	f->pub.Data = f->buf.ptr;
-	f->pub.Format = f->decode_target && s->bit_depth == RP_DEPTH_MAIN10 ? VCF_Unknown : VCF_NV12_COL128;
-	f->pub.Width = (f->decode_target ? s->columns : s->client_columns) * CMDGEN_COLUMN_WIDTH;
+	f->pub.Format = rp_depth_format(s->bit_depth);
+	f->pub.Width = s->columns * (s->bit_depth == RP_DEPTH_MAIN10 ? RP_TENBIT_SAMPLES : CMDGEN_COLUMN_WIDTH);
 	f->pub.Height = s->ctx.rows;
 	f->pub.Crop = s->info.Crop;
 	f->pub.Planes = RP_NV12_PLANES;
@@ -197,34 +184,33 @@ static void frame_describe(const struct rp_session *s, struct rp_frame *f)
 
 /**
  * frame_make() - A frame object, over the pool or the client's memory.
- * @s:             the session, its context made
- * @data:          the client's memory, or NULL for a buffer from the pool
- * @decode_target: the block decodes into it (its columns, its collocated vectors);
- *                 else a narrowed frame of a Main10 session, the 68k's to write
+ * @s:    the session, its context made
+ * @data: the client's memory, or NULL for a buffer from the pool
+ *
+ * The block decodes into it: it gets its collocated vectors.
  *
  * Return: the frame, NULL without memory.
  */
-struct rp_frame *frame_make(struct rp_session *s, APTR data, BOOL decode_target)
+struct rp_frame *frame_make(struct rp_session *s, APTR data)
 {
 	struct ExecBase *SysBase = s->base->SysBase;
 	struct hevc_d_dev *dev = &s->base->hw.dev;
-	u32 size = (decode_target ? s->columns : s->client_columns) * s->ctx.column_bytes;
+	u32 size = s->columns * s->ctx.column_bytes;
 	struct rp_frame *f = AllocVec(sizeof(*f), MEMF_PUBLIC | MEMF_CLEAR);
 	if (f == NULL)
 		return NULL;
 	f->session = s;
-	f->decode_target = decode_target;
 	if (data != NULL)
 	{
 		f->buf.ptr = data;
 		f->buf.addr = hwbuf_bus(dev, data);
 		f->buf.size = size;
 	}
-	else if (hwbuf_alloc(dev, &f->buf, size) == 0)
+	else if (hwbuf_alloc(dev, &f->buf, size, RP_FRAME_ALIGN) == 0)
 		f->owned = TRUE;
-	if (f->buf.ptr != NULL && decode_target)
+	if (f->buf.ptr != NULL)
 		f->aux = cmdgen_aux_alloc(&s->ctx);
-	if (f->buf.ptr == NULL || (decode_target && f->aux == NULL))
+	if (f->buf.ptr == NULL || f->aux == NULL)
 	{
 		if (f->owned)
 			hwbuf_free(dev, &f->buf);
@@ -232,7 +218,7 @@ struct rp_frame *frame_make(struct rp_session *s, APTR data, BOOL decode_target)
 		return NULL;
 	}
 	frame_describe(s, f);
-	AddTail((struct List *)(decode_target ? block_frames(s) : &s->frames), (struct Node *)&f->node);
+	AddTail((struct List *)&s->frames, (struct Node *)&f->node);
 	return f;
 }
 
@@ -257,13 +243,12 @@ static void frame_list_free(struct rp_session *s, struct MinList *list)
 }
 
 /**
- * frames_free() - Every frame object, both lists.
+ * frames_free() - Every frame object.
  * @s: the session, nothing in flight
  */
 static void frames_free(struct rp_session *s)
 {
 	frame_list_free(s, &s->frames);
-	frame_list_free(s, &s->tenbit);
 	_NewMinList(&s->output);
 }
 
@@ -296,7 +281,7 @@ struct rp_frame *frame_by_number(struct rp_session *s, u32 number)
 {
 	if (number == 0)
 		return NULL;
-	for (struct MinNode *node = block_frames(s)->mlh_Head; node->mln_Succ != NULL; node = node->mln_Succ)
+	for (struct MinNode *node = s->frames.mlh_Head; node->mln_Succ != NULL; node = node->mln_Succ)
 	{
 		struct rp_frame *f = CONTAINER_OF(node, struct rp_frame, node);
 		if (f->number == number)
@@ -378,17 +363,6 @@ static struct rp_frame *free_frame_of(struct rp_session *s, struct MinList *list
  */
 struct rp_frame *frame_take(struct rp_session *s)
 {
-	return free_frame_of(s, block_frames(s));
-}
-
-/**
- * narrowed_take() - A free narrowed frame of a Main10 session, for the poll's pass.
- * @s: the session, its depth 10
- *
- * Return: the frame, cleared; NULL when the client holds them all.
- */
-struct rp_frame *narrowed_take(struct rp_session *s)
-{
 	return free_frame_of(s, &s->frames);
 }
 
@@ -396,17 +370,13 @@ struct rp_frame *narrowed_take(struct rp_session *s)
  * frames_all_free() - Whether every frame is free: the old shape can go.
  * @s: the session
  *
- * Return: TRUE when all are, both lists.
+ * Return: TRUE when all are.
  */
 BOOL frames_all_free(struct rp_session *s)
 {
-	struct MinList *lists[] = {&s->frames, &s->tenbit};
-	for (unsigned int i = 0; i < ARRAY_SIZE(lists); i++)
-	{
-		for (struct MinNode *node = lists[i]->mlh_Head; node->mln_Succ != NULL; node = node->mln_Succ)
-			if (!frame_is_free(s, CONTAINER_OF(node, struct rp_frame, node)))
-				return FALSE;
-	}
+	for (struct MinNode *node = s->frames.mlh_Head; node->mln_Succ != NULL; node = node->mln_Succ)
+		if (!frame_is_free(s, CONTAINER_OF(node, struct rp_frame, node)))
+			return FALSE;
 	return TRUE;
 }
 
@@ -456,9 +426,9 @@ static void stream_info_make(struct rp_session *s, u32 width, u32 height, const 
 	BOOL full_range = FALSE;
 
 	memset(info, 0, sizeof(*info));
-	info->Width = s->client_columns * CMDGEN_COLUMN_WIDTH;
+	info->Width = s->columns * (s->bit_depth == RP_DEPTH_MAIN10 ? RP_TENBIT_SAMPLES : CMDGEN_COLUMN_WIDTH);
 	info->Height = s->ctx.rows;
-	info->Format = VCF_NV12_COL128;
+	info->Format = rp_depth_format(s->bit_depth);
 	info->Par.Num = 1;
 	info->Par.Den = 1;
 	info->FrameRate = s->params.FrameRate;
@@ -498,9 +468,10 @@ static void stream_info_make(struct rp_session *s, u32 width, u32 height, const 
  * @sps:    the SPS, for the depth, the window, the rate and the aspect; NULL for a shape the client gave (8 bits)
  *
  * The frames are the caller's: the client's imports, or shape_from_sps()'s.
- * A Main10 shape's 10-bit columns are rounded up to whole groups of the
- * pass (architecture.md section 10); the block writes only the first width / 96 of them and
- * the pass narrows the rest into columns past the picture.
+ * A Main10 shape's 10-bit columns are rounded up to whole groups of four
+ * (architecture.md section 10): the block writes only the first width / 96
+ * of them, and a converter that narrows the picture to 8 bits works group
+ * by group.
  *
  * Return: 0, or VCERR_NOMEM.
  */
@@ -515,18 +486,12 @@ LONG shape_make(struct rp_session *s, u32 width, u32 height, const struct rp_sps
 	s->height = height;
 	s->bit_depth = sps != NULL ? sps->bit_depth_luma : RP_DEPTH_MAIN;
 	if (s->bit_depth == RP_DEPTH_MAIN10)
-	{
-		s->columns = ALIGN_UP(DIV_CEIL(width, RP_TENBIT_SAMPLES), RP_NARROW_IN_COLUMNS);
-		s->client_columns = s->columns / RP_NARROW_IN_COLUMNS * RP_NARROW_OUT_COLUMNS;
-	}
+		s->columns = ALIGN_UP(DIV_CEIL(width, RP_TENBIT_SAMPLES), RP_TENBIT_GROUP);
 	else
-	{
 		s->columns = DIV_CEIL(width, CMDGEN_COLUMN_WIDTH);
-		s->client_columns = s->columns;
-	}
 	rp_hw_slots_want(&s->base->hw, width, height);
 	for (unsigned int i = 0; i < RP_PICTURES_IN_FLIGHT; i++)
-		if (hwbuf_alloc(dev, &s->pictures[i].bitstream, hevc_d_bit_buf_size(width, height, s->bit_depth - RP_DEPTH_MAIN)) != 0)
+		if (hwbuf_alloc(dev, &s->pictures[i].bitstream, hevc_d_bit_buf_size(width, height, s->bit_depth - RP_DEPTH_MAIN), HWBUF_UNIT) != 0)
 			return VCERR_NOMEM;
 	stream_info_make(s, width, height, sps);
 	return 0;
@@ -534,16 +499,15 @@ LONG shape_make(struct rp_session *s, u32 width, u32 height, const struct rp_sps
 
 /**
  * frames_make() - A number of the backend's frames.
- * @s:             the session, its context made
- * @count:         how many
- * @decode_target: the block decodes into them; else narrowed frames
+ * @s:     the session, its context made
+ * @count: how many
  *
  * Return: 0, or VCERR_NOMEM.
  */
-static LONG frames_make(struct rp_session *s, u32 count, BOOL decode_target)
+static LONG frames_make(struct rp_session *s, u32 count)
 {
 	for (u32 i = 0; i < count; i++)
-		if (frame_make(s, NULL, decode_target) == NULL)
+		if (frame_make(s, NULL) == NULL)
 			return VCERR_NOMEM;
 	return 0;
 }
@@ -553,10 +517,7 @@ static LONG frames_make(struct rp_session *s, u32 count, BOOL decode_target)
  * @s:   the session
  * @sps: the SPS
  *
- * At 8 bits one set of frames serves the block and the client.  At 10 the
- * block gets the DPB's size plus one 10-bit frame, the client one narrowed
- * frame more than its count: one being narrowed while it holds the rest
- * (architecture.md section 10).
+ * One set of frames serves the block and the client, at either depth.
  *
  * Return: 0, or VCERR_NOMEM.
  */
@@ -567,10 +528,5 @@ LONG shape_from_sps(struct rp_session *s, const struct rp_sps *sps)
 	LONG error = shape_make(s, sps->width, sps->height, sps);
 	if (error != 0)
 		return error;
-	if (s->bit_depth != RP_DEPTH_MAIN10)
-		return frames_make(s, dpb + outputs, TRUE);
-	error = frames_make(s, dpb + 1u, TRUE);
-	if (error == 0)
-		error = frames_make(s, outputs + 1u, FALSE);
-	return error;
+	return frames_make(s, dpb + outputs);
 }

@@ -27,9 +27,8 @@
 #define RP_UNIT_MAX (16u << 20)     /* a unit larger than this is not a stream (architecture.md section 11) */
 #define RP_BITSTREAM_MAX (16u << 20) /* a picture's slices larger than this drop the picture */
 #define RP_FLUSH_WAIT_MS 2000       /* for the block to finish a session's pictures: past the wedge watch, so it ends quietly (pictures_withdraw()) */
-#define RP_MAIN10_WIDTH_MAX 1920    /* Main10 past this is refused: the pass costs too much (architecture.md section 10) */
-#define RP_MAIN10_HEIGHT_MAX 1088
 #define RP_TENBIT_SAMPLES 96        /* samples in a 10-bit column, three to a word */
+#define RP_TENBIT_GROUP 4           /* a Main10 frame's columns are a multiple of this: four hold as many samples as three 8-bit ones, which a converter's narrowing pass works by */
 #define RP_NV12_PLANES 2            /* a frame's planes: the luma, then the interleaved chroma */
 
 /* A phase that never ends is wedged within RP_WEDGE_US and a tick, which fails its pictures and frees their slots: the flush wait must outlast that */
@@ -64,7 +63,7 @@ struct rp_packet
 	BOOL handed;                /* an own packet the client has had once */
 };
 
-/* A frame: one the block decodes into, or a narrowed Main10 one the 68k writes */
+/* A frame: the block decodes into it, and the client gets it as decoded */
 struct rp_frame
 {
 	struct VCFrame pub;         /* first: the client's view */
@@ -72,9 +71,8 @@ struct rp_frame
 	struct MinNode link;        /* on the output list */
 	struct rp_session *session; /* the session it belongs to */
 	BOOL owned;                 /* the backend's memory, not one the client imported */
-	BOOL decode_target;         /* the block decodes into it; else a narrowed frame the 68k writes (Main10) */
 	struct hevc_d_hwbuf buf;    /* the picture: columns x column bytes, 64-byte aligned, within the ISP's reach */
-	struct hevc_d_q_aux *aux;   /* the collocated vectors, the block's only; none for a narrowed frame */
+	struct hevc_d_q_aux *aux;   /* the collocated vectors, the block's only */
 	u32 number;                 /* the picture it holds, in decoding order; 0 for none */
 	s32 poc;                    /* that picture's PicOrderCntVal */
 	VCTime pts;                 /* the picture's */
@@ -119,8 +117,7 @@ struct rp_session
 	u32 width;                      /* the shape the frames and the context are made for: the coded size */
 	u32 height;
 	u32 bit_depth;                  /* its bit depth: RP_DEPTH_MAIN, or RP_DEPTH_MAIN10 */
-	u32 columns;                    /* the block's frames: 128-sample columns at 8 bits; 96-sample ones, rounded up to four, at 10 */
-	u32 client_columns;             /* the client's frames: the same at 8 bits; three per four of the block's at 10 */
+	u32 columns;                    /* a frame's columns: 128-sample ones at 8 bits; 96-sample ones, rounded up to RP_TENBIT_GROUP, at 10 */
 	struct rp_session_picture pictures[RP_PICTURES_IN_FLIGHT];
 	struct rp_session_picture *parsing;    /* the one being built, or NULL */
 	BOOL first_slice_taken;         /* the stream layer took the first slice held in the unit buffer: its picture waits for a frame or an environment */
@@ -140,8 +137,7 @@ struct rp_session
 	BOOL scanning_done;             /* the scanner reached the packet's end */
 	BOOL spanning;                  /* Framed: inside a picture spread over packets, from its VCPF_FrameStart one to its VCPF_FrameEnd one */
 
-	struct MinList frames;          /* struct rp_frame, the client's: the block's at 8 bits, the narrowed ones at 10 */
-	struct MinList tenbit;          /* struct rp_frame, Main10's 10-bit frames: the block's and the pass's only */
+	struct MinList frames;          /* struct rp_frame: the block's and the client's, at either depth */
 	struct MinList output;          /* the block's frames in display order; the head goes out when decoded */
 
 	struct VCEvent events[RP_EVENTS_MAX]; /* the event ring */
@@ -154,16 +150,26 @@ struct rp_session
 };
 
 /**
- * rp_main10_too_large() - Whether a shape is a Main10 one past what the 68k's pass narrows in time (architecture.md section 10).
- * @depth:  the bit depth
- * @width:  the coded width
- * @height: the coded height
+ * rp_depth_format() - The format of the frames a bit depth gives.
+ * @depth: RP_DEPTH_MAIN or RP_DEPTH_MAIN10
  *
- * Return: TRUE for 10 bits past RP_MAIN10_WIDTH_MAX or RP_MAIN10_HEIGHT_MAX: the session refuses the stream.
+ * Return: VCF_NV12_COL128, or VCF_NV12_10_COL128 for 10 bits: the columns as the block writes them.
  */
-static inline BOOL rp_main10_too_large(u32 depth, u32 width, u32 height)
+static inline ULONG rp_depth_format(u32 depth)
 {
-	return depth == RP_DEPTH_MAIN10 && (width > RP_MAIN10_WIDTH_MAX || height > RP_MAIN10_HEIGHT_MAX);
+	return depth == RP_DEPTH_MAIN10 ? VCF_NV12_10_COL128 : VCF_NV12_COL128;
+}
+
+/**
+ * rp_depth_refused() - Whether a stream's bit depth gives another format than the client asked for by name.
+ * @s:     the session
+ * @depth: the stream's bit depth
+ *
+ * Return: TRUE when VCA_OutputFormat names the other depth's columns: the session refuses the stream.
+ */
+static inline BOOL rp_depth_refused(const struct rp_session *s, u32 depth)
+{
+	return s->params.OutputFormat != 0 && s->params.OutputFormat != rp_depth_format(depth);
 }
 
 /* What became of a NAL unit given to the session's parser */
@@ -182,12 +188,11 @@ void session_fail(struct rp_session *s, LONG error, const char *what);
 struct rp_packet *packet_make(struct rp_session *s, APTR data, u32 capacity, BOOL owned);
 struct rp_packet *packet_of(struct rp_session *s, const struct VCPacket *pub);
 void packets_free(struct rp_session *s);
-struct rp_frame *frame_make(struct rp_session *s, APTR data, BOOL decode_target);
+struct rp_frame *frame_make(struct rp_session *s, APTR data);
 struct rp_frame *frame_of(struct rp_session *s, const struct VCFrame *pub);
 struct rp_frame *frame_by_number(struct rp_session *s, u32 number);
 BOOL frame_is_free(struct rp_session *s, const struct rp_frame *f);
 struct rp_frame *frame_take(struct rp_session *s);
-struct rp_frame *narrowed_take(struct rp_session *s);
 BOOL frames_all_free(struct rp_session *s);
 BOOL frames_imported(const struct rp_session *s);
 void shape_free(struct rp_session *s);

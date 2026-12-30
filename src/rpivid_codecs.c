@@ -9,7 +9,7 @@
 #include <memory.h>
 #include <strutil.h>
 
-#include "session.h" /* RP_DEPTH_MAIN, RP_DEPTH_MAIN10 and RP_MAIN10_WIDTH_MAX, RP_MAIN10_HEIGHT_MAX */
+#include "session.h" /* RP_DEPTH_MAIN, RP_DEPTH_MAIN10, rp_depth_format() */
 
 /* What the block takes at one bit depth */
 struct depth_limits
@@ -21,8 +21,8 @@ struct depth_limits
 
 /* A row of the codec table each */
 static const struct depth_limits depths[] = {
-    {RP_DEPTH_MAIN, 4096, 2304, 51},                                  /* within the block's 4096 each way; level 5.1: 4K at 60 */
-    {RP_DEPTH_MAIN10, RP_MAIN10_WIDTH_MAX, RP_MAIN10_HEIGHT_MAX, 41}, /* what the 68k narrows in time; level 4.1: 1080p at 60 */
+    {RP_DEPTH_MAIN, 4096, 2304, 51},   /* within the block's 4096 each way; level 5.1: 4K at 60 */
+    {RP_DEPTH_MAIN10, 4096, 2304, 51}, /* the same: the frames go out as decoded, in 10-bit columns */
 };
 
 /**
@@ -86,7 +86,7 @@ LONG codec_query(struct RpividBase *base, ULONG index, struct VCCodecInfo *info)
 	row.MaxWidth = depths[index].width;
 	row.MaxHeight = depths[index].height;
 	row.MaxLevel = depths[index].level;
-	row.OutputFormats = VCF_MASK(VCF_NV12_COL128);
+	row.OutputFormats = VCF_MASK(rp_depth_format(depths[index].bit_depth));
 	strlcpy((char *)row.Backend, LIBRARY_NAME, sizeof(row.Backend));
 	row.Priority = VCB_PRIORITY_HARDWARE;
 	row.Flags = VCCF_Session;
