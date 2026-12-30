@@ -6,6 +6,8 @@
  */
 #include <rpivid_private.h> /* first: __NOLIBBASE__ for the proto headers below */
 
+#include <debug.h>
+#include <emu68_features.h>
 #include <memory.h>
 #include <strutil.h>
 
@@ -26,7 +28,7 @@ static const struct depth_limits depths[] = {
 };
 
 /**
- * block_present() - Whether the device tree has the block, asked once.
+ * block_present() - Whether the device tree has the block and Emu68 can run this driver, asked once.
  * @base: the library base
  *
  * A Pi 3 has no such block, and an older Emu68 does not map a Pi 5's: the
@@ -36,7 +38,10 @@ static const struct depth_limits depths[] = {
  * answer is stored once, so a second caller sees either RP_BLOCK_UNKNOWN and
  * asks too, or the answer.
  *
- * Return: TRUE with the block.
+ * Emu68 must have the cache opcodes that cache_ops.h uses.  On an Emu68 without
+ * them the first cache operation would crash the machine.
+ *
+ * Return: TRUE with the block and the opcodes.
  */
 static BOOL block_present(struct RpividBase *base)
 {
@@ -45,6 +50,11 @@ static BOOL block_present(struct RpividBase *base)
 		struct ExecBase *SysBase = base->SysBase;
 		APTR DeviceTreeBase = OpenResource((CONST_STRPTR) "devicetree.resource");
 		BOOL found = DeviceTreeBase != NULL && rp_block_reachable(DeviceTreeBase);
+		if (found && !emu68_has_dcache_range_ops(SysBase))
+		{
+			Kprintf("[rpivid] this Emu68 has no cache range opcodes\n");
+			found = FALSE;
+		}
 		base->block_found = found ? RP_BLOCK_PRESENT : RP_BLOCK_NONE;
 	}
 	return base->block_found == RP_BLOCK_PRESENT;

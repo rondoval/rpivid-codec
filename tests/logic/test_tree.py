@@ -76,6 +76,12 @@ def test_without_a_block_in_reach_the_backend_offers_nothing(ask, tree):
     assert (rows["rows"], block["found"]) == ("0", "no")
 
 
+def test_an_emu68_without_the_cache_opcodes_gets_no_codec(ask):
+    """The block is there, but the first cache operation would crash the machine."""
+    rows, block = ask("no-range-ops", "rows", "locate")
+    assert (rows["rows"], block["found"]) == ("0", "yes")
+
+
 @pytest.mark.parametrize("tree", ["no-interrupt", "no-clock", "iommu-lost", "iommu-unmapped", "iommu-other"])
 def test_a_block_that_cannot_be_driven_does_not_start(ask, tree):
     """Without its interrupt or a clock, or behind an IOMMU whose state cannot be read."""

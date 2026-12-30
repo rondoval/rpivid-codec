@@ -8,6 +8,8 @@
 - **An H.265 video no longer risks a frozen Amiga when the Pi's firmware does
   not answer:** the block is left alone unless the firmware says its clock runs,
   and the video fails to open (error `-9`).
+- **On an Emu68 that is too old, an H.265 video fails to open instead of
+  crashing the Amiga.** Emu68 1.1.0-beta.1 is one of those.
 - **10-bit video up to 4096x2304,** where it stopped at 1920x1088. The driver
   no longer narrows 10-bit pictures to 8 bits itself: it hands them out as
   decoded, and the converter behind it deals with them. On a Pi 4 or CM4 that

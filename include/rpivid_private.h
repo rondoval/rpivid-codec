@@ -172,12 +172,12 @@ struct rp_counters
 	u32 dropped;  /* pictures not decoded (architecture.md section 11) */
 };
 
-/* Whether the device tree has the block, as rpivid_codecs.c asks once */
+/* Whether the block can be used, as rpivid_codecs.c asks once */
 enum rp_block : s8
 {
 	RP_BLOCK_UNKNOWN = -1, /* not asked yet */
-	RP_BLOCK_NONE,         /* none the 68k can reach (a Pi 3): the codec table is empty */
-	RP_BLOCK_PRESENT,      /* the block is there */
+	RP_BLOCK_NONE,         /* none the 68k can reach (a Pi 3), or an Emu68 without the cache opcodes: the codec table is empty */
+	RP_BLOCK_PRESENT,      /* the block is there and can be used */
 };
 
 struct RpividBase
