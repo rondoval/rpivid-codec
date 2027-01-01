@@ -1,39 +1,23 @@
 # Release notes - rpivid-codec 0.8
 
-- **It takes the machine's addresses from the device tree:** where the HEVC
-  block's registers are and which RAM the VideoCore reaches. So it goes on
-  working with an Emu68 that lays the machine out in another way.
-- A program that hands the decoder frame memory of its own gets a refusal for
-  Chip RAM, which was never of use there.
-- **An H.265 video no longer risks a frozen Amiga when the Pi's firmware does
-  not answer:** the block is left alone unless the firmware says its clock runs,
-  and the video fails to open (error `-9`).
-- **On an Emu68 that is too old, an H.265 video fails to open instead of
-  crashing the Amiga.** Emu68 1.1.0-beta.1 is one of those.
-- **10-bit video up to 4096x2304,** where it stopped at 1920x1088. The driver
-  no longer narrows 10-bit pictures to 8 bits itself: it hands them out as
-  decoded, and the converter behind it deals with them. On a Pi 4 or CM4 that
-  is `videocore.codec`, which narrows them as this driver did, at the same
-  cost: about 6 ms a 1080p picture, four times that at 4K, so a 10-bit 4K film
-  may not reach its full rate. **It needs `videocodec.library` and
-  `videocore.codec` 0.9**, from the same Kinora archive: with older ones a
-  10-bit video stops with error `-6`. Kinora's Install script installs them
-  together.
-- 8-bit decoding on a Pi 4 is unchanged.
-- **On a Pi 5** the HEVC block is found too, and with `pisp.codec` of
-  videocodec-library 0.9 players show H.265 there, on 24- and 32-bit screens.
-  It needs an Emu68 whose device tree gives the block's addresses. The
-  pictures' memory now starts on 128 bytes, which that converter asks for.
-- **For programmers:** the 10-bit codec row writes `VCF_NV12_10_COL128`, up to
-  4096x2304, level 5.1. A program that asks for `VCF_NV12_COL128` by name no
-  longer gets a 10-bit film narrowed: it is refused (`VCERR_UNSUPPORTED`). Ask
-  for `VCF_NV12_10_COL128`, or for no format and read `VCStreamInfo.Format`.
-  The `narrowed` counter is gone.
-- It takes its interrupt from `interrupt.library` on an Emu68 that has it, and
-  from `gic400.library`, as before, on every other.
-- **For developers:** it builds with emu68-common 3.0 and needs a toolchain image with `interrupt.library`'s headers.
-  `tests/run.sh host` tests on the PC what is read from the device tree, and how
-  the block is started and stopped.
+- **H.265 video plays on a Raspberry Pi 5,** together with `pisp.codec` of videocodec-library 0.9.
+  It needs Emu68 26.0 or newer.
+- **10-bit video plays up to 4096x2304,** where it stopped at 1920x1088. On a Pi 4 or CM4 a 10-bit
+  4K film may not reach its full rate. Install the video libraries of the same Kinora archive with
+  it, as Kinora's Install script does: with older ones, 10-bit video stops with error `-6`.
+- **The Amiga no longer freezes when the Pi's firmware does not answer.** The video fails to open
+  (error `-9`).
+- **An Emu68 that is too old no longer crashes the Amiga.** The video fails to open.
+
+## For programmers
+
+- The 10-bit codec row writes `VCF_NV12_10_COL128`, up to level 5.1. A program that asks for
+  `VCF_NV12_COL128` by name is refused for 10-bit video (`VCERR_UNSUPPORTED`). Ask for
+  `VCF_NV12_10_COL128`, or for no format and read `VCStreamInfo.Format`. The `narrowed` counter is
+  gone.
+- Frame memory in Chip RAM is refused.
+- Building needs emu68-common 3.0 and a toolchain image with `interrupt.library`'s headers.
+  `tests/run.sh host` runs the tests on the PC.
 
 
 # Release notes - rpivid-codec 0.7

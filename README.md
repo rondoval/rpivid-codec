@@ -5,11 +5,12 @@
 > bundled documentation are published there. This repository is source-only and
 > versioned via git tags.
 
-H.265 (HEVC) video for AmigaOS on a PiStorm with a Raspberry Pi 4 or CM4.
-`rpivid.codec` is a codec driver of `videocodec.library` that drives the
-Pi's own HEVC block: the block decodes, the VideoCore scales and converts each
-picture to the screen, and the 68k only reads the stream's headers. A program
-that plays video through `videocodec.library` plays H.265 too.
+H.265 (HEVC) video for AmigaOS on a PiStorm with a Raspberry Pi 4, CM4 or
+Pi 5. `rpivid.codec` is a codec driver of `videocodec.library` that drives the
+Pi's own HEVC block: the block decodes, the VideoCore (on a Pi 5 its image
+processor) scales and converts each picture to the screen, and the 68k only
+reads the stream's headers. A program that plays video through
+`videocodec.library` plays H.265 too.
 
 > **Experimental.** It has run on real hardware in a scripted test cycle, the
 > HEVC conformance set included, but expect rough edges: see
@@ -38,14 +39,14 @@ that plays video through `videocodec.library` plays H.265 too.
 ## Requirements
 
 - A **Raspberry Pi 4, CM4 or Pi 5** on a PiStorm. A Pi 3 has no HEVC block. A
-  Pi 5 needs an Emu68 whose device tree gives the block's addresses, and
+  Pi 5 needs Emu68 26.0 or newer and
   `pisp.codec` for the picture; of what follows it needs only
   `videocodec.library` and the interrupt library.
 - **`videocodec.library`, `videocore.codec` and `pisp.codec` from the same
   Kinora archive** (0.9 or later: with an older `videocore.codec` 10-bit
   video stops with error `-6`), with what they need on a Pi 4 or CM4:
   `vchiq.device` from the [Emu68 driver stack](https://github.com/rondoval/emu68-driver-stack),
-  an Emu68 newer than 1.1.0-beta.1 with the `cma` overlay, and
+  Emu68 26.0 or newer with the `cma` overlay, and
   `dtoverlay=videocore,mem=32` in `config.txt` for full screen at 24 or 32
   bits. `vchiq.device` keeps 336 KiB in the `cma` zone, which Emu68 makes in
   whole 2 MiB: `dtoverlay=cma,size=2` is enough, and so is the default of 4.

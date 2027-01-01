@@ -17,7 +17,7 @@ OWN = Path(__file__).resolve().parents[1] / "trees"
 BOARDS = ("cm4", "cm4-guest", "pi3", "pi3-guest", "pi5", "pi5-guest")
 CM4 = ("cm4", "cm4-guest")
 PI5 = "pi5-guest"
-WITHOUT = ("pi3", "pi3-guest", "pi5")     # no block, and one the Emu68 of that tree does not map
+WITHOUT = ("pi3", "pi3-guest")          # no block
 
 # Emu68's RAM as Exec lists it on a Pi 4 (Kinora's TODO.md, 9), each block less its MemHeader
 MIDDLE = (0x08000020, 0x31800000)
@@ -62,8 +62,9 @@ def test_the_cm4_s_block_is_found_on_either_form_of_the_tree(ask, tree, register
     assert numbers(block, "registers", "intc", "clock", "iommu") == (registers, intc, 0xF2003004, 0)
 
 
-def test_the_pi_5_s_block_is_found_with_its_iommu(ask):
-    rows, block = ask(PI5, "rows", "locate", ram=PI5_RAM)
+@pytest.mark.parametrize("tree", ["pi5", PI5])
+def test_the_pi_5_s_block_is_found_with_its_iommu_on_either_form_of_the_tree(ask, tree):
+    rows, block = ask(tree, "rows", "locate", ram=PI5_RAM)
     assert rows["rows"] == "2"
     assert (block["found"], block["irq"]) == ("yes", "130")
     assert numbers(block, "registers", "intc", "clock", "iommu") == (0xF6800000, 0xF6840000, 0xF4003004, 0xF6005100)
@@ -71,7 +72,7 @@ def test_the_pi_5_s_block_is_found_with_its_iommu(ask):
 
 @pytest.mark.parametrize("tree", [*WITHOUT, "block-reserved"])
 def test_without_a_block_in_reach_the_backend_offers_nothing(ask, tree):
-    """A Pi 3 has none, the older Emu68 for a Pi 5 maps no register of it, and one is Emu68's own."""
+    """A Pi 3 has none, and one is Emu68's own."""
     rows, block = ask(tree, "rows", "locate")
     assert (rows["rows"], block["found"]) == ("0", "no")
 

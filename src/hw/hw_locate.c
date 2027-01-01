@@ -28,8 +28,8 @@ static APTR block_node(APTR DeviceTreeBase)
  * rp_block_reachable() - Whether there is a block whose registers the 68k can reach.
  * @DeviceTreeBase: devicetree.resource
  *
- * An older Emu68 for the Pi 5 has the node in its tree, but maps nothing of
- * the bus it is on.
+ * A tree can have the node without an address the 68k could use, when Emu68
+ * does not map the bus it is on.
  *
  * Return: TRUE if there is one.
  */
