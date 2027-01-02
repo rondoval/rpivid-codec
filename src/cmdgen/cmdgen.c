@@ -92,6 +92,7 @@ size_t hevc_d_bit_buf_size(const unsigned int w, const unsigned int h, const uns
  */
 int hwbuf_alloc(struct hevc_d_dev *const dev, struct hevc_d_hwbuf *const hwbuf, const size_t size, const u32 align)
 {
+	struct ExecBase *SysBase = dev->SysBase;
 	hwbuf->size = size;
 	hwbuf->ptr = dma_zalloc(dev->pool, align, (ULONG)size);
 	if (hwbuf->ptr == NULL)
@@ -623,6 +624,7 @@ static int references_place(struct hevc_d_ctx *const ctx, struct hevc_d_dec_env 
  */
 int cmdgen_picture(struct hevc_d_ctx *const ctx, struct hevc_d_dec_env *const de, const struct cmdgen_input *const in)
 {
+	struct ExecBase *SysBase = ctx->dev->SysBase;
 	struct hevc_d_dec_state *const s = ctx->state;
 
 	s->sh = NULL; /* Avoid use until in the slice loop */

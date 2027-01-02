@@ -89,9 +89,10 @@ def kinora_quit(device) -> None:
     assert not device.procs("Kinora"), "Kinora did not end"
 
 
-def kinora_plays(device, program: str, film: str, width: int, record_property) -> tuple[int, int]:
+def kinora_plays(device, program: str, film: str, width: int, record_property) -> tuple[int, bool]:
     """Kinora plays @film, @width pictures wide, in its window: the picture decoded by rpivid.codec, shown at the
-    film's rate, nothing failed. Return: the width and height of the frames Kinora was handed.
+    film's rate, nothing failed. Return: the width of the frames Kinora was handed, and whether the display's overlay
+    showed them (Kinora's own setting, and a display that has one).
 
     The window, not the full screen: Kinora's full screen, a screen of four parts, drops a picture a second at 1080p
     and 4K alike, its own cost, where the window drops none."""
@@ -108,11 +109,13 @@ def kinora_plays(device, program: str, film: str, width: int, record_property) -
         end = kinora_status(device)
         answered = time.monotonic()     # the film played on while the answer took its time
         lines = dict(line.split(": ", 1) for line in kinora_rexx(device, "STATISTICS").splitlines() if ": " in line)
+        overlay = kinora_rexx(device, "OVERLAY").split()[2] == "1"  # the setting, usable here, in use
     finally:
         kinora_quit(device)
     after = int(backend(status(device), "rpivid.codec").get("counter.pictures", 0))
     record_property("video", lines.get("Video", ""))
     record_property("pictures", lines.get("Pictures", ""))
+    record_property("overlay", overlay)
     video = lines.get("Video", "")
     assert video.startswith(f"H.265 {width}x") and f"{FILM_RATE}.000 pictures a second" in video, f"Video: {video}"
     assert end.state == "PLAYING" and end.error == 0, f"at the end: {end}"
@@ -125,7 +128,7 @@ def kinora_plays(device, program: str, film: str, width: int, record_property) -
     assert after - before >= end.shown, f"rpivid.codec decoded {after - before} pictures, Kinora showed {end.shown}"
     frame = re.match(r"(\d+)x(\d+)", lines.get("Frame", ""))
     assert frame, f"no frame size in: {lines.get('Frame', '')}"
-    return int(frame.group(1)), int(frame.group(2))
+    return int(frame.group(1)), overlay
 
 
 @pytest.mark.usefixtures("converter")
@@ -137,8 +140,11 @@ def test_kinora_1080(device, material, kinora, record_property):
 @pytest.mark.usefixtures("converter")
 def test_kinora_4k(device, material, kinora, record_property):
     """The same at 4K: the frames Kinora is handed are already the window's size, scaled by the VideoCore behind the
-    decoder, not the film's."""
-    frame_width, _ = kinora_plays(device, kinora, material.ram("player4k.mp4"), 3840, record_property)
+    decoder, not the film's. On the display's overlay they are the film's: the display scales them."""
+    frame_width, overlay = kinora_plays(device, kinora, material.ram("player4k.mp4"), 3840, record_property)
+    if overlay:
+        assert frame_width >= 3840, f"on the overlay Kinora was handed frames {frame_width} wide, not the film's"
+        return
     assert frame_width < 3840, f"Kinora was handed frames {frame_width} wide: the film's size, not the window's"
 
 
@@ -160,7 +166,8 @@ PACKAGE = "RAM:hw/pkg"
 INSTALL_LOG = "RAM:hw/install.log"
 # What installing the video libraries alone may copy: the library, its codec drivers and VCInfo
 WITH_VIDEO = {"LIBS/videocodec.library", "LIBS/videocodec/videocore.codec", "LIBS/videocodec/rpivid.codec",
-              "LIBS/videocodec/pisp.codec", "LIBS/videocodec/ffmpegvideo.codec", "C/VCInfo"}
+              "LIBS/videocodec/pisp.codec", "LIBS/videocodec/hvs.codec", "LIBS/videocodec/ffmpegvideo.codec",
+              "C/VCInfo"}
 PAGES_MAX = 20
 # The drawer the archive's own is renamed to: with a work tree's stamp its path is too long for a window's title, which
 # the agent tells 63 characters of and the Installer drops from its last page

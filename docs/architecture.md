@@ -1075,8 +1075,8 @@ A **wedged block** (section 8.3) fails every session with `VCERR_TRANSPORT`
 at its next call, a session opened while it is still up too.
 
 **No hardware**: without a block the 68k can reach (a Pi 3, an older Emu68 on a
-Pi 5), or on an Emu68 without the opcodes for cache maintenance (`cache_ops.h`;
-they would crash the machine there), the library loads and `VCB_QueryCodec()` has no rows, so the frontend
+Pi 5), or in a build with the inline cache opcodes (`cache_ops.h`) on an Emu68 without them
+(they would crash the machine there), the library loads and `VCB_QueryCodec()` has no rows, so the frontend
 answers an H.265 open with `VCERR_NOBACKEND`. No clock in the tree, no interrupt
 for the block, no RAM within reach, a claim refused, a block's clock that does
 not run, an IOMMU that translates or whose state is unknown, or a version not

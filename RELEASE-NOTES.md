@@ -7,7 +7,6 @@
   it, as Kinora's Install script does: with older ones, 10-bit video stops with error `-6`.
 - **The Amiga no longer freezes when the Pi's firmware does not answer.** The video fails to open
   (error `-9`).
-- **An Emu68 that is too old no longer crashes the Amiga.** The video fails to open.
 
 ## For programmers
 
